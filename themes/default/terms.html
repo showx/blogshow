@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-head">
+  <h1>{{ heading }}</h1>
+</header>
+{% if terms %}
+<ul class="term-list">
+  {% for term in terms %}
+  <li><a href="{{ term.url }}">{{ term.name }} <span>{{ term.count }}</span></a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">还没有{{ heading }}。</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<article>
+  <header class="post-head">
+    <p class="meta">
+      <time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+      {% if post.category %} · <a href="{{ post.category_url }}">{{ post.category }}</a>{% endif %}
+      · {{ post.reading_minutes }} 分钟阅读
+    </p>
+    <h1>{{ post.title }}</h1>
+    {% if post.tags %}
+    <ul class="tags">
+      {% for tag in post.tags %}
+      <li><a href="{{ tag.url }}">{{ tag.name }}</a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </header>
+  <div class="post-body">
+    {{ post.html | safe }}
+  </div>
+</article>
+{% if newer or older %}
+<nav class="neighbors">
+  {% if newer %}<a href="{{ newer.url }}">较新的 · {{ newer.title }}</a>{% endif %}
+  {% if older %}<a href="{{ older.url }}">较早的 · {{ older.title }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-head">
+  <h1>{{ heading }}</h1>
+  <p class="intro">{{ intro }}</p>
+</header>
+<section class="post-list">
+  {% for post in posts %}
+  <a class="post-item" href="{{ post.url }}">
+    <div>
+      <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time></p>
+      <h2>{{ post.title }}</h2>
+      {% if post.summary %}<p class="summary">{{ post.summary }}</p>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</section>
+{% if not posts %}
+<p class="empty">这里还没有文章。</p>
+{% endif %}
+{% endblock %}

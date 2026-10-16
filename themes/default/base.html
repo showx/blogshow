@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="{{ site.language }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page_title %}{{ page_title }} - {% endif %}{{ site.title }}</title>
+  <meta name="description" content="{{ description }}">
+  <link rel="canonical" href="{{ canonical }}">
+  <link rel="icon" href="{{ site.base_url }}assets/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ site.base_url }}atom.xml">
+  <link rel="stylesheet" href="{{ site.base_url }}assets/style.css">
+  <meta property="og:title" content="{% if page_title %}{{ page_title }}{% else %}{{ site.title }}{% endif %}">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:type" content="{{ og_type }}">
+  {% if og_image %}<meta property="og:image" content="{{ og_image }}">{% endif %}
+  <meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="{{ site.base_url }}">{{ site.title }}</a>
+      <nav class="nav">
+        {% for item in nav %}
+        <a href="{{ item.url }}" {% if item.current %}class="current" aria-current="page"{% endif %}>{{ item.title }}</a>
+        {% endfor %}
+      </nav>
+      <div class="header-links">
+        {% if site.has_github %}<a href="{{ site.github }}">GitHub</a>{% endif %}
+        <a href="{{ site.base_url }}atom.xml">订阅</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="wrap">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>
+        {% if site.author %}{{ site.author }} · {% endif %}
+        <a href="{{ site.base_url }}tags/">标签</a>
+        · <a href="{{ site.base_url }}archives/">归档</a>
+      </p>
+      <p class="credit">由 <a href="https://github.com/showx/blogshow">blogshow</a> 生成</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-head">
+  <h1>归档</h1>
+  <p class="intro">共 {{ total }} 篇</p>
+</header>
+{% for group in groups %}
+<section class="archive-group">
+  <h2 class="group-year">{{ group.year }}</h2>
+  <ol>
+    {% for post in group.posts %}
+    <li>
+      <a href="{{ post.url }}">{{ post.title }}</a>
+      <time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endfor %}
+{% if not groups %}
+<p class="empty">还没有可归档的文章。</p>
+{% endif %}
+{% endblock %}

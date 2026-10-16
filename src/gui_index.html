@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>blogshow</title>
+  <style>
+    :root {
+      --ink: #1f1a17;
+      --muted: #6f655c;
+      --line: #e6dfd6;
+      --paper: #fffdf9;
+      --bg: #f3efe8;
+      --side: #221e1b;
+      --side-ink: #f6f1ea;
+      --side-muted: #b7ab9f;
+      --accent: #b42318;
+      --accent-soft: #f8ebe3;
+      --ok: #2f6b4f;
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    button, input, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+
+    #welcome {
+      min-height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+      background:
+        radial-gradient(900px 420px at 50% -10%, rgba(180, 35, 24, 0.12), transparent 60%),
+        var(--bg);
+    }
+    .welcome-card {
+      width: min(560px, 100%);
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 36px;
+      box-shadow: 0 24px 60px rgba(60, 36, 20, 0.08);
+    }
+    .mark {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: var(--accent); color: white;
+      display: grid; place-items: center;
+      font-family: Georgia, "Songti SC", serif;
+      font-weight: 700;
+    }
+    h1 { font-family: "Songti SC", Georgia, serif; font-weight: 650; letter-spacing: -0.03em; margin: 16px 0 8px; }
+    .lede { color: var(--muted); margin: 0 0 24px; line-height: 1.6; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 999px;
+      padding: 8px 14px;
+    }
+    .btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
+    .btn.ghost { background: transparent; color: var(--side-ink); border-color: transparent; }
+    .btn:disabled { opacity: 0.5; cursor: default; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .field span { font-size: 13px; color: var(--muted); }
+    .field input, .field textarea {
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .error { color: var(--accent); min-height: 1.2em; font-size: 14px; }
+
+    #app { height: 100%; display: flex; flex-direction: column; }
+    header.appbar {
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 14px;
+      background: var(--side);
+      color: var(--side-ink);
+    }
+    .brand { font-family: "Songti SC", Georgia, serif; font-size: 20px; margin-right: 8px; }
+    .appbar .spacer { flex: 1; }
+    .status { color: var(--side-muted); font-size: 13px; }
+    .workspace { flex: 1; display: grid; grid-template-columns: 260px 1fr 1fr; min-height: 0; }
+    aside {
+      background: #1a1715;
+      color: var(--side-ink);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-right: 1px solid #000;
+    }
+    .side-head, .side-foot { padding: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .side-head { justify-content: space-between; color: var(--side-muted); font-size: 13px; }
+    .list { overflow: auto; flex: 1; padding: 0 8px 12px; }
+    .group-label { color: var(--side-muted); font-size: 12px; padding: 10px 8px 4px; }
+    .item {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: var(--side-ink);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 2px;
+    }
+    .item small { display: block; color: var(--side-muted); font-size: 12px; }
+    .item.active { background: #342c28; }
+    .item .draft { color: #e7b8a4; }
+    .editor, .preview {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper);
+    }
+    .preview { border-left: 1px solid var(--line); background: var(--bg); }
+    .meta {
+      display: grid;
+      grid-template-columns: 1.4fr 0.8fr 0.8fr auto;
+      gap: 8px;
+      padding: 12px 14px 0;
+    }
+    .meta input[type="text"], .meta input[type="date"] {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      padding: 6px 0;
+    }
+    #title { font-family: "Songti SC", Georgia, serif; font-size: 28px; border: 0; }
+    .checks { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .tools { display: flex; gap: 8px; padding: 8px 14px; }
+    textarea#body {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      resize: none;
+      padding: 8px 16px 24px;
+      outline: none;
+      background: transparent;
+      line-height: 1.75;
+      font-size: 16.5px;
+    }
+    .preview-bar { padding: 10px 14px; color: var(--muted); font-size: 13px; }
+    iframe { flex: 1; width: 100%; border: 0; background: white; }
+    .settings {
+      position: fixed;
+      inset: 56px 0 0 260px;
+      background: rgba(243, 239, 232, 0.96);
+      padding: 28px;
+      overflow: auto;
+    }
+    .settings form { width: min(640px, 100%); }
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      background: var(--side);
+      color: white;
+      padding: 12px 14px;
+      border-radius: 12px;
+      max-width: 360px;
+      box-shadow: 0 12px 30px rgba(0,0,0,.2);
+    }
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(30, 22, 16, 0.35);
+    }
+    .modal .welcome-card { width: min(440px, 100%); }
+    @media (max-width: 760px) {
+      .workspace { grid-template-columns: 220px 1fr; }
+      .preview { display: none; }
+      .preview.show { display: flex; position: fixed; inset: 56px 0 0 0; z-index: 5; }
+      .meta { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <section id="welcome">
+    <div class="welcome-card">
+      <div class="mark">B</div>
+      <h1>写完就发布到 GitHub</h1>
+      <p class="lede">在这里写 Markdown，插入图片和视频，预览效果，然后把站点推到你自己的 GitHub Pages。</p>
+      <div id="welcome-actions" class="row">
+        <button class="btn primary" id="create-start" type="button">新建博客</button>
+        <button class="btn" id="open-blog" type="button">打开已有博客</button>
+        <button class="btn" id="import-start" type="button">下载线上文章</button>
+      </div>
+      <form id="import-form" class="hidden">
+        <label class="field"><span>已经发布的站点地址</span><input id="import-url" placeholder="https://yourname.github.io"></label>
+        <p class="lede">把网站上已经生成的文章和图片下载回来，转成 Markdown，就可以接着写。下载过的会跳过。发布不会强制覆盖线上原来的页面。</p>
+        <div class="row">
+          <button class="btn primary" type="submit">选择文件夹并下载</button>
+          <button class="btn" id="import-cancel" type="button">返回</button>
+        </div>
+      </form>
+      <form id="create-form" class="hidden">
+        <label class="field"><span>博客标题</span><input id="new-title" value="我的博客"></label>
+        <label class="field"><span>一句话介绍</span><input id="new-subtitle" value="用 Markdown 写，发布到 GitHub Pages"></label>
+        <label class="field"><span>作者</span><input id="new-author" placeholder="你的名字"></label>
+        <label class="field"><span>站点地址</span><input id="new-url" placeholder="https://yourname.github.io"></label>
+        <div class="row">
+          <button class="btn primary" type="submit">选择文件夹并创建</button>
+          <button class="btn" id="create-cancel" type="button">返回</button>
+        </div>
+      </form>
+      <p class="error" id="welcome-error"></p>
+    </div>
+  </section>
+
+  <div id="app" class="hidden">
+    <header class="appbar">
+      <div class="brand">blogshow</div>
+      <div class="status" id="site-name"></div>
+      <div class="spacer"></div>
+      <div class="status" id="save-state">已保存</div>
+      <button class="btn ghost" id="preview-site" type="button">预览网站</button>
+      <button class="btn primary" id="publish" type="button">发布到 GitHub</button>
+    </header>
+    <div class="workspace">
+      <aside>
+        <div class="side-head">
+          <span>文库</span>
+          <span>
+            <button class="btn ghost" id="new-post" type="button">文章</button>
+            <button class="btn ghost" id="new-page" type="button">页面</button>
+          </span>
+        </div>
+        <div class="list" id="library"></div>
+        <div class="side-foot">
+          <button class="btn ghost" id="import-site" type="button">下载线上文章</button>
+          <button class="btn ghost" id="open-settings" type="button">站点设置</button>
+          <button class="btn ghost" id="switch-blog" type="button">切换</button>
+        </div>
+      </aside>
+      <section class="editor">
+        <div class="meta">
+          <input id="title" type="text" placeholder="标题">
+          <input id="category" type="text" placeholder="分类">
+          <input id="date" type="date">
+          <label class="checks"><input id="draft" type="checkbox"> 草稿</label>
+        </div>
+        <div class="tools">
+          <button class="btn" id="insert-image" type="button">插入图片</button>
+          <button class="btn" id="insert-video" type="button">插入视频</button>
+          <input id="tags" type="text" placeholder="标签，用逗号分开" style="flex:1;border:0;border-bottom:1px solid var(--line);background:transparent">
+          <button class="btn" id="delete-doc" type="button">删除</button>
+        </div>
+        <textarea id="body" placeholder="从这里开始写。图片和视频可以用上面的按钮插入。"></textarea>
+      </section>
+      <section class="preview" id="preview-pane">
+        <div class="preview-bar">文章预览</div>
+        <iframe id="preview" title="预览"></iframe>
+      </section>
+    </div>
+    <section class="settings hidden" id="settings">
+      <form id="settings-form">
+        <h1>站点设置</h1>
+        <p class="lede">这些会写进博客目录里的 blogshow.toml。发布时用下面的仓库地址。</p>
+        <label class="field"><span>标题</span><input name="title"></label>
+        <label class="field"><span>副标题</span><input name="subtitle"></label>
+        <label class="field"><span>作者</span><input name="author"></label>
+        <label class="field"><span>站点地址</span><input name="url" placeholder="https://yourname.github.io"></label>
+        <label class="field"><span>GitHub 用户名或主页</span><input name="github"></label>
+        <label class="field"><span>Pages 仓库</span><input name="repository" placeholder="git@github.com:yourname/yourname.github.io.git"></label>
+        <label class="field"><span>分支</span><input name="branch" placeholder="main"></label>
+        <div class="row">
+          <button class="btn primary" type="submit">保存设置</button>
+          <button class="btn" id="close-settings" type="button">返回写作</button>
+        </div>
+        <p class="error" id="settings-error"></p>
+      </form>
+    </section>
+  </div>
+  <input id="file-image" type="file" accept="image/*" class="hidden">
+  <input id="file-video" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="hidden">
+  <div id="toast" class="toast hidden"></div>
+  <div id="modal" class="modal hidden">
+    <form class="welcome-card" id="modal-form">
+      <h1 id="modal-title">新建</h1>
+      <p class="lede" id="modal-text"></p>
+      <label class="field" id="modal-field"><span id="modal-label">标题</span><input id="modal-input"></label>
+      <div class="row">
+        <button class="btn primary" id="modal-ok" type="submit">确定</button>
+        <button class="btn" id="modal-cancel" type="button">取消</button>
+      </div>
+    </form>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let session = null;
+    let current = null;
+    let dirty = false;
+    let saveTimer = 0;
+    let previewTimer = 0;
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, options);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok === false) {
+        throw new Error(data.error || "请求失败");
+      }
+      return data;
+    }
+
+    function toast(message) {
+      const node = $("toast");
+      node.textContent = message;
+      node.classList.remove("hidden");
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => node.classList.add("hidden"), 4200);
+    }
+
+    function setSaveState(text) {
+      $("save-state").textContent = text;
+    }
+
+    async function boot() {
+      session = await api("/api/session");
+      if (!session.root) {
+        $("welcome").classList.remove("hidden");
+        $("app").classList.add("hidden");
+        return;
+      }
+      $("welcome").classList.add("hidden");
+      $("app").classList.remove("hidden");
+      $("site-name").textContent = session.title || "未命名博客";
+      renderLibrary();
+      if (!current && session.posts[0]) await openDoc(session.posts[0].path);
+      else if (!current && session.pages[0]) await openDoc(session.pages[0].path);
+    }
+
+    function renderLibrary() {
+      const html = [
+        section("文章", session.posts),
+        section("页面", session.pages)
+      ].join("");
+      $("library").innerHTML = html || "<p class='group-label'>还没有文章</p>";
+      $("library").querySelectorAll("[data-path]").forEach((button) => {
+        button.onclick = () => openDoc(button.dataset.path);
+      });
+    }
+
+    function section(label, items) {
+      const rows = items.map((item) => {
+        const active = current && current.path === item.path ? " active" : "";
+        const draft = item.draft ? "<span class='draft'>草稿 · </span>" : "";
+        return `<button class="item${active}" data-path="${escapeAttr(item.path)}" type="button"><strong>${escapeText(item.title)}</strong><small>${draft}${escapeText(item.date)} ${escapeText(item.category)}</small></button>`;
+      }).join("");
+      return `<div class="group-label">${label}</div>${rows}`;
+    }
+
+    function escapeText(value) {
+      return String(value || "").replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
+    }
+    function escapeAttr(value) {
+      return escapeText(value).replace(/"/g, "&quot;");
+    }
+
+    async function openDoc(path) {
+      if (current && dirty) await save();
+      const doc = await api("/api/doc?path=" + encodeURIComponent(path));
+      current = doc;
+      dirty = false;
+      $("title").value = doc.title || "";
+      $("category").value = doc.category || "";
+      $("date").value = doc.date || "";
+      $("tags").value = (doc.tags || []).join(", ");
+      $("draft").checked = !!doc.draft;
+      $("body").value = doc.body || "";
+      setSaveState("已保存");
+      renderLibrary();
+      refreshPreview();
+    }
+
+    function draftFromForm() {
+      return {
+        path: current.path,
+        title: $("title").value.trim(),
+        category: $("category").value.trim(),
+        date: $("date").value,
+        tags: $("tags").value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+        draft: $("draft").checked,
+        summary: current.summary || "",
+        body: $("body").value,
+        is_page: current.is_page,
+        nav: current.nav !== false
+      };
+    }
+
+    function markDirty() {
+      dirty = true;
+      setSaveState("未保存");
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 700);
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(refreshPreview, 280);
+    }
+
+    async function save() {
+      if (!current) return;
+      const payload = draftFromForm();
+      if (!payload.title) payload.title = "无标题";
+      setSaveState("保存中");
+      try {
+        await api("/api/doc", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        dirty = false;
+        current = { ...current, ...payload };
+        setSaveState("已保存");
+        session = await api("/api/session");
+        renderLibrary();
+      } catch (error) {
+        setSaveState("保存失败");
+        toast(error.message);
+      }
+    }
+
+    async function refreshPreview() {
+      if (!current) return;
+      const response = await fetch("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: current.path,
+          slug: current.slug,
+          body: $("body").value
+        })
+      });
+      const html = await response.text();
+      $("preview").srcdoc = html;
+    }
+
+    async function upload(file) {
+      const data = await api("/api/upload?name=" + encodeURIComponent(file.name), {
+        method: "POST",
+        body: file
+      });
+      const box = $("body");
+      const start = box.selectionStart;
+      const end = box.selectionEnd;
+      const snippet = data.markdown;
+      box.value = box.value.slice(0, start) + snippet + box.value.slice(end);
+      box.selectionStart = box.selectionEnd = start + snippet.length;
+      box.focus();
+      markDirty();
+    }
+
+    ["title", "category", "date", "tags", "draft", "body"].forEach((id) => {
+      $(id).addEventListener("input", markDirty);
+      $(id).addEventListener("change", markDirty);
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        save();
+      }
+    });
+
+    $("insert-image").onclick = () => $("file-image").click();
+    $("insert-video").onclick = () => $("file-video").click();
+    $("file-image").onchange = async (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (file) await upload(file).catch((error) => toast(error.message));
+    };
+    $("file-video").onchange = async (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (file) await upload(file).catch((error) => toast(error.message));
+    };
+
+    function ask(options) {
+      return new Promise((resolve) => {
+        $("modal-title").textContent = options.title;
+        $("modal-label").textContent = options.label || "";
+        $("modal-field").classList.toggle("hidden", !options.label);
+        $("modal-input").value = options.value || "";
+        $("modal-text").textContent = options.text || "";
+        $("modal-text").classList.toggle("hidden", !options.text);
+        $("modal-ok").textContent = options.ok || "确定";
+        $("modal").classList.remove("hidden");
+        if (options.label) $("modal-input").focus();
+        const finish = (result) => {
+          $("modal").classList.add("hidden");
+          $("modal-form").onsubmit = null;
+          $("modal-cancel").onclick = null;
+          resolve(result);
+        };
+        $("modal-form").onsubmit = (event) => {
+          event.preventDefault();
+          finish(options.label ? $("modal-input").value.trim() : true);
+        };
+        $("modal-cancel").onclick = () => finish(options.label ? "" : false);
+      });
+    }
+
+    $("new-post").onclick = () => createDoc(false);
+    $("new-page").onclick = () => createDoc(true);
+    async function createDoc(page) {
+      const title = await ask({
+        title: page ? "新建页面" : "新建文章",
+        label: "标题",
+        value: page ? "新页面" : "新文章",
+        ok: "创建"
+      });
+      if (!title) return;
+      if (current && dirty) await save();
+      const data = await api("/api/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, page })
+      });
+      session = await api("/api/session");
+      await openDoc(data.path);
+    }
+
+    $("delete-doc").onclick = async () => {
+      if (!current) return;
+      const yes = await ask({
+        title: "删除这篇",
+        text: "《" + ($("title").value || "未命名") + "》会从磁盘移除。",
+        ok: "删除"
+      });
+      if (!yes) return;
+      const path = current.path;
+      current = null;
+      dirty = false;
+      await api("/api/doc?path=" + encodeURIComponent(path), { method: "DELETE" });
+      session = await api("/api/session");
+      renderLibrary();
+      const next = session.posts[0] || session.pages[0];
+      if (next) await openDoc(next.path);
+      else {
+        $("body").value = "";
+        $("preview").srcdoc = "";
+      }
+    };
+
+    $("preview-site").onclick = async () => {
+      $("preview-site").disabled = true;
+      try {
+        if (dirty) await save();
+        const data = await api("/api/preview-site", { method: "POST" });
+        toast("网站已生成，正在打开 " + data.url);
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        $("preview-site").disabled = false;
+      }
+    };
+
+    $("publish").onclick = async () => {
+      $("publish").disabled = true;
+      setSaveState("发布中");
+      try {
+        if (dirty) await save();
+        const data = await api("/api/publish", { method: "POST" });
+        toast(data.message || "已发布");
+        setSaveState("已保存");
+      } catch (error) {
+        toast(error.message);
+        setSaveState("发布失败");
+      } finally {
+        $("publish").disabled = false;
+      }
+    };
+
+    $("open-settings").onclick = async () => {
+      const settings = await api("/api/settings");
+      const form = $("settings-form");
+      for (const key of ["title", "subtitle", "author", "url", "github", "repository", "branch"]) {
+        form.elements[key].value = settings[key] || "";
+      }
+      $("settings").classList.remove("hidden");
+    };
+    $("close-settings").onclick = () => $("settings").classList.add("hidden");
+    $("settings-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      const payload = {};
+      for (const key of ["title", "subtitle", "author", "url", "github", "repository", "branch"]) {
+        payload[key] = form.elements[key].value;
+      }
+      try {
+        await api("/api/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        $("site-name").textContent = payload.title || "未命名博客";
+        $("settings-error").textContent = "";
+        $("settings").classList.add("hidden");
+        toast("设置已保存");
+      } catch (error) {
+        $("settings-error").textContent = error.message;
+      }
+    };
+
+    $("import-site").onclick = async () => {
+      $("import-site").disabled = true;
+      setSaveState("正在下载线上文章…");
+      try {
+        if (current && dirty) await save();
+        const data = await api("/api/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        toast(data.message || "已下载");
+        current = null;
+        await boot();
+      } catch (error) {
+        toast(error.message);
+        setSaveState("下载失败");
+      } finally {
+        $("import-site").disabled = false;
+      }
+    };
+
+    $("switch-blog").onclick = async () => {
+      if (current && dirty) await save();
+      current = null;
+      await api("/api/close", { method: "POST" });
+      boot().catch((error) => toast(error.message));
+    };
+
+    $("create-start").onclick = () => {
+      $("welcome-actions").classList.add("hidden");
+      $("create-form").classList.remove("hidden");
+      $("welcome-error").textContent = "";
+    };
+    $("create-cancel").onclick = () => {
+      $("create-form").classList.add("hidden");
+      $("welcome-actions").classList.remove("hidden");
+    };
+    $("create-form").onsubmit = async (event) => {
+      event.preventDefault();
+      $("welcome-error").textContent = "正在打开文件夹选择…";
+      try {
+        const picked = await api("/api/pick-folder", { method: "POST" });
+        if (!picked.path) {
+          $("welcome-error").textContent = "";
+          return;
+        }
+        await api("/api/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            path: picked.path,
+            title: $("new-title").value,
+            subtitle: $("new-subtitle").value,
+            author: $("new-author").value,
+            url: $("new-url").value
+          })
+        });
+        $("create-form").classList.add("hidden");
+        $("welcome-actions").classList.remove("hidden");
+        await boot();
+      } catch (error) {
+        $("welcome-error").textContent = error.message;
+      }
+    };
+    $("import-start").onclick = () => {
+      $("welcome-actions").classList.add("hidden");
+      $("import-form").classList.remove("hidden");
+      $("welcome-error").textContent = "";
+    };
+    $("import-cancel").onclick = () => {
+      $("import-form").classList.add("hidden");
+      $("welcome-actions").classList.remove("hidden");
+    };
+    $("import-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const url = $("import-url").value.trim();
+      if (!url) {
+        $("welcome-error").textContent = "先填写已经发布的站点地址";
+        return;
+      }
+      $("welcome-error").textContent = "正在打开文件夹选择…";
+      try {
+        const picked = await api("/api/pick-folder", { method: "POST" });
+        if (!picked.path) {
+          $("welcome-error").textContent = "";
+          return;
+        }
+        $("welcome-error").textContent = "正在下载线上文章，篇数多的话要等一两分钟…";
+        try {
+          await api("/api/create", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: picked.path, url, title: "我的博客" })
+          });
+        } catch (error) {
+          if (!String(error.message || "").includes("已经有博客")) throw error;
+          await api("/api/open", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: picked.path })
+          });
+        }
+        const data = await api("/api/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url })
+        });
+        $("import-form").classList.add("hidden");
+        $("welcome-actions").classList.remove("hidden");
+        $("welcome-error").textContent = "";
+        await boot();
+        toast(data.message || "已下载");
+      } catch (error) {
+        $("welcome-error").textContent = error.message;
+      }
+    };
+
+    $("open-blog").onclick = async () => {
+      $("welcome-error").textContent = "正在打开文件夹选择…";
+      try {
+        const picked = await api("/api/pick-folder", { method: "POST" });
+        if (!picked.path) {
+          $("welcome-error").textContent = "";
+          return;
+        }
+        await api("/api/open", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: picked.path })
+        });
+        await boot();
+      } catch (error) {
+        $("welcome-error").textContent = error.message;
+      }
+    };
+
+    boot().catch((error) => {
+      $("welcome-error").textContent = error.message;
+    });
+  </script>
+</body>
+</html>
