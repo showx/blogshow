@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -5,15 +6,15 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use std::sync::LazyLock;
 
-use crate::util::{is_remote_url, normalize_path};
+use crate::util::{decode_percent, encode_segment, is_remote_url, normalize_path};
 
 const HUGE_FILE: u64 = 100 * 1024 * 1024;
 
 static ATTR_DOUBLE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)(\b(?:src|poster)\s*=\s*")([^"]*)""#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?i)(\b(?:src|srcset|poster|href)\s*=\s*")([^"]*)""#).unwrap());
 
 static ATTR_SINGLE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)(\b(?:src|poster)\s*=\s*')([^']*)'"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?i)(\b(?:src|srcset|poster|href)\s*=\s*')([^']*)'"#).unwrap());
 
 static IMG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)<img\b[^>]*\bsrc\s*=\s*"([^"]+)""#).unwrap());
@@ -35,6 +36,9 @@ pub struct MediaSession<'a> {
     pub source_dir: &'a Path,
     pub slug: &'a str,
     pub base_url: &'a str,
+    // The editor serves allow-listed media under its own loopback path, but
+    // Markdown references still resolve against the site's project prefix.
+    pub preview_prefix: Option<&'a str>,
     pub media_dir: &'a str,
     pub static_dir: &'a str,
     pub warnings: &'a mut Vec<String>,
@@ -62,27 +66,78 @@ impl MediaSession<'_> {
     }
 
     fn rewrite_fragment(&mut self, html: &str) -> String {
-        let html = replace_attr(&ATTR_DOUBLE, html, '"', |url| self.resolve(url));
-        replace_attr(&ATTR_SINGLE, &html, '\'', |url| self.resolve(url))
+        let html = replace_attr(&ATTR_DOUBLE, html, '"', |prefix, url| {
+            self.rewrite_attr(prefix, url)
+        });
+        replace_attr(&ATTR_SINGLE, &html, '\'', |prefix, url| {
+            self.rewrite_attr(prefix, url)
+        })
+    }
+
+    fn rewrite_attr(&mut self, prefix: &str, value: &str) -> String {
+        let field = prefix.split('=').next().unwrap_or("").trim();
+        if field.eq_ignore_ascii_case("srcset") {
+            // A data URI can contain commas. Leave those lists unchanged.
+            if value.contains("data:") {
+                return value.to_owned();
+            }
+            return value
+                .split(',')
+                .map(|entry| {
+                    let entry = entry.trim();
+                    let end = entry.find(char::is_whitespace).unwrap_or(entry.len());
+                    let (url, descriptor) = entry.split_at(end);
+                    format!("{}{descriptor}", self.resolve(url))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+        }
+        self.resolve_path(value, field.eq_ignore_ascii_case("href"))
     }
 
     pub fn resolve(&mut self, raw: &str) -> String {
+        self.resolve_path(raw, false)
+    }
+
+    fn resolve_path(&mut self, raw: &str, download: bool) -> String {
         let raw = raw.trim();
         if is_remote_url(raw) {
             return raw.to_string();
         }
         let (path_part, suffix) = split_suffix(raw);
-        let relative = path_part.trim_start_matches("./");
-        match self.find_file(relative) {
+        let path = decode_percent(&path_part.replace("&amp;", "&"));
+        let relative = path.trim_start_matches("./");
+        let found = self.find_file(relative).or_else(|| {
+            relative
+                .strip_prefix(&decode_percent(self.base_url))
+                .and_then(|path| self.find_file(path))
+        });
+        match found {
             Some(found) => {
+                // Links to articles, fragments and navigation URLs are not downloads.
+                if download
+                    && ![self.media_dir, self.static_dir]
+                        .iter()
+                        .any(|dir| found.starts_with(normalize_path(&self.root.join(dir))))
+                {
+                    return raw.to_owned();
+                }
                 let rel = self.destination(&found);
-                let public = rel.to_string_lossy().replace('\\', "/");
+                let public = rel
+                    .iter()
+                    .map(|part| encode_segment(&part.to_string_lossy()))
+                    .collect::<Vec<_>>()
+                    .join("/");
                 self.copies.push(CopiedFile {
                     from: found,
                     to_rel: rel,
                 });
-                format!("{}{public}{suffix}", self.base_url)
+                format!(
+                    "{}{public}{suffix}",
+                    self.preview_prefix.unwrap_or(self.base_url)
+                )
             }
+            None if download => raw.to_owned(),
             None => {
                 self.warnings
                     .push(format!("找不到媒体文件 {raw}（{slug}）", slug = self.slug));
@@ -109,7 +164,29 @@ impl MediaSession<'_> {
         for candidate in candidates {
             let normalized = normalize_path(&candidate);
             if normalized.starts_with(&root) && normalized.is_file() {
-                return Some(normalized);
+                let resolved = normalized.canonicalize().ok()?;
+                let canonical_root = self.root.canonicalize().ok()?;
+                let Ok(relative) = resolved.strip_prefix(canonical_root) else {
+                    continue;
+                };
+                if relative
+                    .iter()
+                    .any(|part| part.to_string_lossy().starts_with('.'))
+                    || relative.as_os_str().eq_ignore_ascii_case("blogshow.toml")
+                {
+                    continue;
+                }
+                // A source document is never an implicit attachment. Explicit
+                // downloads in the public media/static trees are still valid.
+                let markdown = relative.extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+                });
+                if !markdown
+                    || relative.starts_with(self.media_dir)
+                    || relative.starts_with(self.static_dir)
+                {
+                    return Some(normalized);
+                }
             }
         }
         None
@@ -136,19 +213,19 @@ impl MediaSession<'_> {
 }
 
 pub fn absolutize_refs(html: &str, origin: &str) -> String {
-    let html = replace_attr(&ROOT_DOUBLE, html, '"', |url| format!("{origin}{url}"));
-    replace_attr(&ROOT_SINGLE, &html, '\'', |url| format!("{origin}{url}"))
+    let html = replace_attr(&ROOT_DOUBLE, html, '"', |_, url| format!("{origin}{url}"));
+    replace_attr(&ROOT_SINGLE, &html, '\'', |_, url| format!("{origin}{url}"))
 }
 
 fn replace_attr(
     pattern: &Regex,
     html: &str,
     quote: char,
-    mut map: impl FnMut(&str) -> String,
+    mut map: impl FnMut(&str, &str) -> String,
 ) -> String {
     pattern
         .replace_all(html, |caps: &regex::Captures| {
-            format!("{}{}{quote}", &caps[1], map(&caps[2]))
+            format!("{}{}{quote}", &caps[1], map(&caps[1], &caps[2]))
         })
         .into_owned()
 }
@@ -161,7 +238,16 @@ pub fn first_image(html: &str) -> String {
 }
 
 pub fn copy_tree(from: &Path, to: &Path, warnings: &mut Vec<String>) -> Result<()> {
-    if !from.exists() {
+    copy_tree_except(from, to, warnings, &BTreeSet::new())
+}
+
+pub(crate) fn copy_tree_except(
+    from: &Path,
+    to: &Path,
+    warnings: &mut Vec<String>,
+    excluded: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    if !from.exists() || from.is_symlink() {
         return Ok(());
     }
     fs::create_dir_all(to).with_context(|| format!("无法创建 {}", to.display()))?;
@@ -175,14 +261,11 @@ pub fn copy_tree(from: &Path, to: &Path, warnings: &mut Vec<String>) -> Result<(
         }
         let src = entry.path();
         let dest = to.join(entry.file_name());
-        if src.is_dir() {
-            copy_tree(&src, &dest, warnings)?;
-        } else if src.is_file() {
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&src, &dest).with_context(|| format!("无法复制 {}", src.display()))?;
-            warn_if_huge(&src, warnings);
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_tree_except(&src, &dest, warnings, excluded)?;
+        } else if kind.is_file() && !excluded.contains(&src) {
+            copy_file(&src, &dest, warnings)?;
         }
     }
     Ok(())

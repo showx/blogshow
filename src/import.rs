@@ -1,17 +1,21 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Read;
-use std::path::Path;
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use chrono::{DateTime, NaiveDate};
 use scraper::{ElementRef, Html, Node, Selector};
 use serde_yaml::Value;
 
-use crate::util::{is_video_src, parse_date, safe_segment};
+use crate::config::load_config;
+use crate::content::{collect_markdown, split_markdown};
+use crate::util::{
+    decode_percent, encode_segment, is_video_src, normalize_path, parse_date, safe_segment,
+};
 
 pub struct ImportReport {
     pub imported: usize,
@@ -20,10 +24,38 @@ pub struct ImportReport {
     pub failed: usize,
 }
 
-pub fn import_published(root: &Path, site_url: &str) -> Result<ImportReport> {
-    if !root.join("blogshow.toml").is_file() {
-        bail!("这个文件夹还不是博客");
+struct ImportPaths {
+    posts: PathBuf,
+    media: PathBuf,
+    media_href: String,
+}
+
+impl ImportPaths {
+    fn new(root: &Path) -> Result<Self> {
+        let config = load_config(root)?;
+        crate::build::source_dirs(root, &config)?;
+        let posts = normalize_path(Path::new(&config.posts_dir));
+        let media = normalize_path(Path::new(&config.media_dir));
+        let encoded = media
+            .iter()
+            .map(|part| encode_segment(&part.to_string_lossy()))
+            .collect::<Vec<_>>()
+            .join("/");
+        Ok(Self {
+            media_href: format!("{}{encoded}", "../".repeat(posts.components().count())),
+            posts: root.join(posts),
+            media: root.join(media),
+        })
     }
+}
+
+pub fn import_published(root: &Path, site_url: &str) -> Result<ImportReport> {
+    let config = root.join("blogshow.toml");
+    if !config.is_file() || config.is_symlink() {
+        bail!("博客目录内需要有 blogshow.toml 配置文件");
+    }
+    let paths = ImportPaths::new(root)?;
+    let known = existing_sources(&paths.posts)?;
     let site = normalize_site(site_url)?;
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(25))
@@ -37,16 +69,13 @@ pub fn import_published(root: &Path, site_url: &str) -> Result<ImportReport> {
         bail!("归档页里没有找到已生成的文章");
     }
     let site_title = site_title_of(&agent, &site, &archives);
-    align_config(root, &site, &site_title)?;
-    remove_scaffold_sample(root);
 
-    let known = existing_sources(root);
-    let skipped = AtomicUsize::new(ids.iter().filter(|id| known.contains(*id)).count());
+    let skipped = ids.iter().filter(|id| known.contains(*id)).count();
     let pending: Vec<String> = ids.into_iter().filter(|id| !known.contains(id)).collect();
     let total = pending.len();
     let images = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::<String>::new());
-    let names = Mutex::new(HashSet::<String>::new());
+    fs::create_dir_all(&paths.posts)?;
     let cursor = AtomicUsize::new(0);
 
     std::thread::scope(|scope| {
@@ -54,27 +83,27 @@ pub fn import_published(root: &Path, site_url: &str) -> Result<ImportReport> {
             let agent = agent.clone();
             let pending = &pending;
             let site = &site;
-            let root = root;
+            let paths = &paths;
             let images = &images;
             let failed = &failed;
-            let names = &names;
             let cursor = &cursor;
-            scope.spawn(move || {
-                loop {
-                    let index = cursor.fetch_add(1, Ordering::Relaxed);
-                    let Some(id) = pending.get(index) else {
-                        break;
-                    };
-                    match fetch_post(&agent, root, site, id, names) {
-                        Ok(saved) => {
-                            images.fetch_add(saved, Ordering::Relaxed);
-                            let done = index + 1;
-                            if done == total || done % 20 == 0 {
-                                eprintln!("已下载 {done}/{total} 篇");
-                            }
+            scope.spawn(move || loop {
+                let index = cursor.fetch_add(1, Ordering::Relaxed);
+                let Some(id) = pending.get(index) else {
+                    break;
+                };
+                match fetch_post(&agent, paths, site, id) {
+                    Ok(saved) => {
+                        images.fetch_add(saved, Ordering::Relaxed);
+                        let done = index + 1;
+                        if done == total || done.is_multiple_of(20) {
+                            eprintln!("已下载 {done}/{total} 篇");
                         }
-                        Err(err) => failed.lock().expect("failed").push(format!("{id}: {err:#}")),
                     }
+                    Err(err) => failed
+                        .lock()
+                        .expect("failed")
+                        .push(format!("{id}: {err:#}")),
                 }
             });
         }
@@ -87,21 +116,19 @@ pub fn import_published(root: &Path, site_url: &str) -> Result<ImportReport> {
             eprintln!("  {item}");
         }
     }
+    if total > failed.len() {
+        align_config(root, &site, &site_title)?;
+        remove_scaffold_sample(&paths.posts);
+    }
     Ok(ImportReport {
         imported: total - failed.len(),
-        skipped: skipped.load(Ordering::Relaxed),
+        skipped,
         images: images.load(Ordering::Relaxed),
         failed: failed.len(),
     })
 }
 
-fn fetch_post(
-    agent: &ureq::Agent,
-    root: &Path,
-    site: &str,
-    id: &str,
-    names: &Mutex<HashSet<String>>,
-) -> Result<usize> {
+fn fetch_post(agent: &ureq::Agent, paths: &ImportPaths, site: &str, id: &str) -> Result<usize> {
     let page = get_text(agent, &format!("{site}/{id}")).with_context(|| format!("打不开 {id}"))?;
     let document = Html::parse_document(&page);
     let title_sel = sel("h1.title");
@@ -139,26 +166,39 @@ fn fetch_post(
         .with_context(|| format!("{id} 里没有文章正文"))?;
     let mut images = 0;
     let mut body = String::new();
+    let mut cached = HashMap::new();
+    let post_key = id.trim_end_matches(".html");
     for child in article.children() {
         render(child, &mut body, &mut |src| {
-            localize(agent, root, site, id, src, &mut images)
+            cached
+                .entry(src.to_string())
+                .or_insert_with(|| localize(agent, paths, site, post_key, src, &mut images))
+                .clone()
         });
     }
     let body = tidy(body);
-    let slug = safe_segment(&title);
-    let stem = format!("{}-{slug}", date.format("%Y-%m-%d"));
-    let filename = unique_filename(root, &stem, id, names);
-    let yaml = front_matter(&title, &date.format("%Y-%m-%d").to_string(), &category, &tags, id)?;
-    fs::create_dir_all(root.join("posts"))?;
-    fs::write(root.join("posts").join(filename), format!("---\n{yaml}---\n\n{body}\n"))?;
+    let mut slug = safe_segment(&title);
+    while slug.len() > 180 {
+        slug.pop();
+    }
+    let stem = format!("{date}-{slug}");
+    let yaml = front_matter(
+        &title,
+        &date.format("%Y-%m-%d").to_string(),
+        &category,
+        &tags,
+        id,
+    )?;
+    let text = format!("---\n{yaml}---\n\n{body}\n");
+    write_unique(&paths.posts, &stem, ".md", Some(post_key), text.as_bytes())?;
     Ok(images)
 }
 
 fn localize(
     agent: &ureq::Agent,
-    root: &Path,
+    paths: &ImportPaths,
     site: &str,
-    post_id: &str,
+    post_key: &str,
     src: &str,
     images: &mut usize,
 ) -> String {
@@ -167,38 +207,42 @@ fn localize(
         return src.to_string();
     }
     let absolute = absolute_url(site, src);
-    let post_key = post_id.trim_end_matches(".html");
     if !belongs_to_site(site, &absolute) && !src_is_relative(src) {
         return absolute;
     }
-    let name = safe_segment(&file_stem(&absolute));
-    let ext = extension_of_url(&absolute);
-    let filename = if ext.is_empty() {
-        name
-    } else {
-        format!("{name}.{ext}")
-    };
-    let rel = format!("media/{post_key}/{filename}");
-    let dest = root.join(&rel);
-    if !dest.is_file() {
-        match get_bytes(agent, &absolute) {
-            Ok(bytes) if !bytes.is_empty() && !looks_like_html(&bytes) => {
-                if let Some(parent) = dest.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                if fs::write(&dest, &bytes).is_ok() {
-                    *images += 1;
-                } else {
-                    return absolute;
-                }
-            }
-            _ => return absolute,
-        }
+    let dir = paths.media.join(post_key);
+    if dir.is_symlink() {
+        return absolute;
     }
-    format!("../{rel}")
+    let name = safe_segment(&decode_percent(&file_stem(&absolute)));
+    let ext = extension_of_url(&absolute);
+    let extension = if !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+        format!(".{ext}")
+    } else {
+        String::new()
+    };
+    let Ok(bytes) = get_bytes(agent, &absolute) else {
+        return absolute;
+    };
+    if bytes.is_empty() || looks_like_html(&bytes) || fs::create_dir_all(&dir).is_err() {
+        return absolute;
+    }
+    let Ok(filename) = write_unique(&dir, &name, &extension, None, &bytes) else {
+        return absolute;
+    };
+    *images += 1;
+    format!(
+        "{}/{post_key}/{}",
+        paths.media_href,
+        encode_segment(&filename)
+    )
 }
 
-fn render(node: ego_tree::NodeRef<'_, Node>, out: &mut String, localize: &mut dyn FnMut(&str) -> String) {
+fn render(
+    node: ego_tree::NodeRef<'_, Node>,
+    out: &mut String,
+    localize: &mut dyn FnMut(&str) -> String,
+) {
     match node.value() {
         Node::Text(text) => {
             let value = text.text.as_ref();
@@ -494,9 +538,11 @@ fn post_ids(html: &str) -> Vec<String> {
         };
         let href = href.split(['?', '#']).next().unwrap_or(href);
         let name = href.rsplit('/').next().unwrap_or(href);
-        if name.len() > 5
-            && name.ends_with(".html")
-            && name.trim_end_matches(".html").chars().all(|ch| ch.is_ascii_digit())
+        let Some(id) = name.strip_suffix(".html") else {
+            continue;
+        };
+        if !id.is_empty()
+            && id.chars().all(|ch| ch.is_ascii_digit())
             && seen.insert(name.to_string())
         {
             ids.push(name.to_string());
@@ -539,67 +585,106 @@ fn front_matter(
     Ok(yaml)
 }
 
-fn existing_sources(root: &Path) -> HashSet<String> {
+fn existing_sources(posts: &Path) -> Result<HashSet<String>> {
+    let mut files = Vec::new();
+    collect_markdown(posts, &mut files)?;
     let mut found = HashSet::new();
-    let posts = root.join("posts");
-    let Ok(entries) = fs::read_dir(posts) else {
-        return found;
-    };
-    for entry in entries.flatten() {
-        let Ok(text) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        for line in text.lines() {
-            let line = line.trim();
-            let Some(value) = line.strip_prefix("source:") else {
-                continue;
-            };
-            let value = value.trim().trim_matches('"').trim_matches('\'');
-            if !value.is_empty() {
-                found.insert(value.to_string());
-            }
+    for path in files {
+        let text =
+            fs::read_to_string(&path).with_context(|| format!("无法读取 {}", path.display()))?;
+        let (metadata, _) =
+            split_markdown(&text).with_context(|| format!("解析 {}", path.display()))?;
+        if let Some(source) = metadata.get("source").and_then(Value::as_str) {
+            found.insert(source.trim().to_owned());
         }
     }
-    found
+    Ok(found)
 }
 
-fn unique_filename(root: &Path, stem: &str, id: &str, names: &Mutex<HashSet<String>>) -> String {
-    let mut names = names.lock().expect("names");
-    let mut filename = format!("{stem}.md");
-    if root.join("posts").join(&filename).exists() || !names.insert(filename.clone()) {
-        let suffix = id.trim_end_matches(".html");
-        filename = format!("{stem}-{suffix}.md");
-        names.insert(filename.clone());
+// Complete the write before the destination appears, then claim names atomically.
+// Another importer or editor can create the same name while a download is running.
+fn write_unique(
+    dir: &Path,
+    stem: &str,
+    extension: &str,
+    source: Option<&str>,
+    bytes: &[u8],
+) -> Result<String> {
+    let mut pending = tempfile::NamedTempFile::new_in(dir)?;
+    pending.write_all(bytes)?;
+    let mut filename = format!("{stem}{extension}");
+    let mut index = 1;
+    loop {
+        match pending.persist_noclobber(dir.join(&filename)) {
+            Ok(_) => return Ok(filename),
+            Err(err) if err.error.kind() == ErrorKind::AlreadyExists => {
+                pending = err.file;
+                filename = match source {
+                    Some(id) if index == 1 => format!("{stem}-{id}{extension}"),
+                    Some(id) => format!("{stem}-{id}-{index}{extension}"),
+                    None => format!("{stem}-{}{extension}", index + 1),
+                };
+                index += 1;
+            }
+            Err(err) => return Err(err.into()),
+        }
     }
-    filename
 }
 
 fn align_config(root: &Path, site: &str, title: &str) -> Result<()> {
     let path = root.join("blogshow.toml");
     let source = fs::read_to_string(&path).context("找不到 blogshow.toml")?;
-    let mut doc = source.parse::<toml_edit::DocumentMut>().context("无法解析配置")?;
-    let current_title = doc["site"]["title"].as_str().unwrap_or("").trim().to_string();
+    let mut doc = source
+        .parse::<toml_edit::DocumentMut>()
+        .context("无法解析配置")?;
+    if !doc.contains_key("site") {
+        doc["site"] = toml_edit::table();
+    }
+    let section = doc["site"].as_table_like_mut().context("无效的站点配置")?;
+    let current_title = section
+        .get("title")
+        .and_then(toml_edit::Item::as_str)
+        .unwrap_or("")
+        .trim();
     if (current_title.is_empty() || current_title == "我的博客") && !title.trim().is_empty() {
-        doc["site"]["title"] = toml_edit::value(title.trim());
+        section.insert("title", toml_edit::value(title.trim()));
     }
-    let current_url = doc["site"]["url"].as_str().unwrap_or("").trim().to_string();
+    let current_url = section
+        .get("url")
+        .and_then(toml_edit::Item::as_str)
+        .unwrap_or("")
+        .trim();
     if current_url.is_empty() || current_url.contains("yourname.github.io") {
-        doc["site"]["url"] = toml_edit::value(site);
+        section.insert("url", toml_edit::value(site));
     }
-    fs::write(path, doc.to_string())?;
+    let updated = doc.to_string();
+    if updated != source {
+        let mut temp = tempfile::NamedTempFile::new_in(root)?;
+        temp.as_file()
+            .set_permissions(fs::metadata(&path)?.permissions())?;
+        temp.write_all(updated.as_bytes())?;
+        temp.persist(path)?;
+    }
     Ok(())
 }
 
-fn remove_scaffold_sample(root: &Path) {
-    let Ok(entries) = fs::read_dir(root.join("posts")) else {
+fn remove_scaffold_sample(posts: &Path) {
+    let Ok(entries) = fs::read_dir(posts) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(text) = fs::read_to_string(&path) else {
+        let Some(date) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix("-hello.md"))
+        else {
             continue;
         };
-        if text.contains("![blogshow 示例图](../media/hello.svg)") {
+        if path.is_symlink() || parse_date(date).is_none() {
+            continue;
+        }
+        if fs::read_to_string(&path).is_ok_and(|text| text == crate::scaffold::sample_post(date)) {
             let _ = fs::remove_file(path);
         }
     }
@@ -685,7 +770,9 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Result<String> {
         .set("User-Agent", "blogshow")
         .call()
         .with_context(|| format!("无法打开 {url}"))?;
-    response.into_string().with_context(|| format!("无法读取 {url}"))
+    response
+        .into_string()
+        .with_context(|| format!("无法读取 {url}"))
 }
 
 fn get_bytes(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
@@ -697,8 +784,11 @@ fn get_bytes(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     response
         .into_reader()
-        .take(30 * 1024 * 1024)
+        .take(30 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)?;
+    if bytes.len() > 30 * 1024 * 1024 {
+        bail!("媒体文件过大，保留原地址");
+    }
     Ok(bytes)
 }
 
@@ -715,18 +805,43 @@ mod tests {
     use std::thread;
 
     #[test]
-    fn imports_article_image_and_skips_second_time() {
+    fn leaves_edited_samples_and_existing_imports_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let posts = root.path().join("posts");
+        fs::create_dir(&posts).unwrap();
+        let edited = posts.join("2026-01-01-hello.md");
+        fs::write(
+            &edited,
+            crate::scaffold::sample_post("2026-01-01") + "我的修改",
+        )
+        .unwrap();
+        remove_scaffold_sample(&posts);
+        assert!(edited.exists());
+        fs::write(posts.join("test.md"), "first").unwrap();
+        fs::write(posts.join("test-1.md"), "second").unwrap();
+        assert_eq!(
+            write_unique(&posts, "test", ".md", Some("1"), b"third").unwrap(),
+            "test-1-2.md"
+        );
+        assert_eq!(fs::read(posts.join("test.md")).unwrap(), b"first");
+        assert_eq!(fs::read(posts.join("test-1.md")).unwrap(), b"second");
+    }
+
+    fn local_site() -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            for stream in listener.incoming() {
+            // One import and one repeat visit to this single-post fixture.
+            for stream in listener.incoming().take(6) {
                 let mut stream = stream.unwrap();
                 let mut buf = [0; 1024];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let path = head.split_whitespace().nth(1).unwrap_or("/");
                 let body = match path {
-                    "/" | "/index.html" => "<html><head><title>首页名字</title></head></html>".to_string(),
+                    "/" | "/index.html" => {
+                        "<html><head><title>首页名字</title></head></html>".to_string()
+                    }
                     "/archives.html" => ARCHIVES.to_string(),
                     "/100.html" => ARTICLE.to_string(),
                     "/media/100/a.jpg" => "jpeg-bytes".to_string(),
@@ -735,7 +850,11 @@ mod tests {
                         continue;
                     }
                 };
-                let mime = if path.ends_with(".jpg") { "image/jpeg" } else { "text/html; charset=utf-8" };
+                let mime = if path.ends_with(".jpg") {
+                    "image/jpeg"
+                } else {
+                    "text/html; charset=utf-8"
+                };
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -744,14 +863,22 @@ mod tests {
             }
         });
 
-        let root = std::env::temp_dir().join(format!("blogshow-import-{port}"));
-        let _ = fs::remove_dir_all(&root);
-        init_site(&root).unwrap();
-        let site = format!("http://127.0.0.1:{port}");
-        let report = import_published(&root, &site).unwrap();
+        format!("http://127.0.0.1:{port}")
+    }
+
+    #[test]
+    fn imports_article_image_and_skips_second_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init_site(root).unwrap();
+        let site = local_site();
+        let report = import_published(root, &site).unwrap();
         assert_eq!(report.imported, 1);
         assert_eq!(report.images, 1);
-        let posts: Vec<_> = fs::read_dir(root.join("posts")).unwrap().map(|e| e.unwrap().path()).collect();
+        let posts: Vec<_> = fs::read_dir(root.join("posts"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         assert_eq!(posts.len(), 1);
         let markdown = fs::read_to_string(&posts[0]).unwrap();
         assert!(markdown.contains("显示器灯"));
@@ -760,17 +887,77 @@ mod tests {
         assert!(markdown.contains("source: \"100.html\"") || markdown.contains("source: 100.html"));
         assert!(markdown.contains("```go"));
         assert!(markdown.contains("func main()"));
-        assert!(markdown.contains("../media/100/a.jpg") || markdown.contains("../media/100/a.jpg"));
+        assert!(markdown.contains("../media/100/a.jpg"));
         assert!(markdown.contains("- 第一"));
-        assert_eq!(fs::read(root.join("media/100/a.jpg")).unwrap(), b"jpeg-bytes");
+        assert_eq!(
+            fs::read(root.join("media/100/a.jpg")).unwrap(),
+            b"jpeg-bytes"
+        );
         let config = fs::read_to_string(root.join("blogshow.toml")).unwrap();
         assert!(config.contains("首页名字"));
         assert!(config.contains(&site));
 
-        let again = import_published(&root, &site).unwrap();
+        let again = import_published(root, &site).unwrap();
         assert_eq!(again.imported, 0);
         assert_eq!(again.skipped, 1);
-        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn custom_directories_and_yaml_source_survive_collisions_and_moves() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::write(
+            root.join("blogshow.toml"),
+            "[build]\nposts_dir = 'content/notes'\nmedia_dir = 'assets/原 图'\n",
+        )?;
+        let posts = root.join("content/notes");
+        let media = root.join("assets/原 图/100");
+        fs::create_dir_all(posts.join("archive"))?;
+        fs::create_dir_all(&media)?;
+        let article = posts.join("2022-12-20-显示器灯.md");
+        let original = "---\nextra:\n  source: 100.html\n---\n\n```yaml\nsource: 100.html\n```";
+        fs::write(&article, original)?;
+        fs::write(media.join("a.jpg"), "original")?;
+        let site = local_site();
+        let first = import_published(root, &site)?;
+        assert_eq!((first.imported, first.images), (1, 1));
+        assert!(!root.join("posts").exists());
+        assert!(!root.join("media").exists());
+        assert_eq!(fs::read_to_string(article)?, original);
+        assert_eq!(fs::read_to_string(media.join("a.jpg"))?, "original");
+        assert_eq!(fs::read(media.join("a-2.jpg"))?, b"jpeg-bytes");
+        let imported = posts.join("2022-12-20-显示器灯-100.md");
+        let text = fs::read_to_string(&imported)?;
+        assert!(decode_percent(&text).contains("../../assets/原 图/100/a-2.jpg"));
+        let report = crate::build_site(root, false)?;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert!(report.output.join("assets/原 图/100/a-2.jpg").is_file());
+        fs::rename(imported, posts.join("archive/renamed.markdown"))?;
+        let again = import_published(root, &site)?;
+        assert_eq!((again.imported, again.skipped), (0, 1));
+        Ok(())
+    }
+
+    #[test]
+    fn import_rejects_escaping_or_linked_directories() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let config = root.join("blogshow.toml");
+        for setting in [
+            "posts_dir = '../outside'",
+            "media_dir = '../outside'",
+            "media_dir = '.git'",
+        ] {
+            fs::write(&config, format!("[build]\n{setting}"))?;
+            assert!(ImportPaths::new(root).is_err());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.parent().unwrap(), root.join("linked"))?;
+            fs::write(&config, "[build]\nmedia_dir = 'linked/media'")?;
+            assert!(ImportPaths::new(root).is_err());
+        }
+        Ok(())
     }
 
     const ARCHIVES: &str = r#"

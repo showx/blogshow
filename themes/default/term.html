@@ -4,18 +4,24 @@
   <h1>{{ heading }}</h1>
   <p class="intro">{{ intro }}</p>
 </header>
-<section class="post-list">
+{% if posts %}
+<section class="post-list" aria-label="文章列表">
   {% for post in posts %}
   <a class="post-item" href="{{ post.url }}">
     <div>
-      <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time></p>
+      <p class="meta">
+        {% if post.draft %}<strong>草稿</strong>{% endif %}
+        <time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+        <span>{{ post.reading_minutes }} 分钟阅读</span>
+      </p>
       <h2>{{ post.title }}</h2>
       {% if post.summary %}<p class="summary">{{ post.summary }}</p>{% endif %}
     </div>
+    {% if post.cover %}<img class="post-cover" src="{{ post.cover }}" alt="" loading="lazy">{% endif %}
   </a>
   {% endfor %}
 </section>
-{% if not posts %}
+{% else %}
 <p class="empty">这里还没有文章。</p>
 {% endif %}
 {% endblock %}

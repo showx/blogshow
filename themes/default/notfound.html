@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<header class="page-head">
+<section class="notfound">
+  <p class="meta">404</p>
   <h1>找不到这一页</h1>
-  <p class="intro"><a href="{{ site.base_url }}">回到首页</a></p>
-</header>
+  <p>链接可能已失效。你可以<a href="{{ site.base_url }}">回到首页</a>，或在<a href="{{ site.base_url }}archives/">归档</a>中查找文章。</p>
+</section>
 {% endblock %}

@@ -1,25 +1,36 @@
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 
 use anyhow::{bail, Context, Result};
 use chrono::Local;
 
-use crate::build::{build_site, print_report};
+use crate::build::{build_configured_site, print_report};
 use crate::config::load_config;
 
+static PUBLISHING: Mutex<()> = Mutex::new(());
+
 pub fn publish_site(root: &Path, drafts: bool) -> Result<()> {
+    let _guard = PUBLISHING
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("正在发布，请等待完成"))?;
     if !root.join("blogshow.toml").is_file() {
         bail!("这个文件夹还不是博客");
     }
-    let report = build_site(root, drafts)?;
-    print_report(&report);
     let config = load_config(root)?;
     if config.repository.is_empty() {
         bail!(
             "还没有配置发布仓库。请在 blogshow.toml 的 [publish].repository 填写 GitHub Pages 地址，例如 git@github.com:yourname/yourname.github.io.git"
         );
     }
-    let output = config.output_dir(root);
+    if config.repository.starts_with('-') || config.repository.contains(['\n', '\r']) {
+        bail!("请检查发布仓库地址");
+    }
+    git(root, &["check-ref-format", "--branch", &config.branch]).context("发布分支名称无效")?;
+    // Use one configuration from build through push, even if settings change.
+    let report = build_configured_site(root, drafts, &config)?;
+    print_report(&report);
+    let output = report.output;
     ensure_repo(&output, &config.repository, &config.branch)?;
     git(&output, &["add", "-A"])?;
     let status = git(&output, &["status", "--porcelain"])?;
@@ -33,7 +44,12 @@ pub fn publish_site(root: &Path, drafts: bool) -> Result<()> {
     }
     git(
         &output,
-        &["push", "-u", "origin", &format!("HEAD:{}", config.branch)],
+        &[
+            "push",
+            "-u",
+            "origin",
+            &format!("HEAD:refs/heads/{}", config.branch),
+        ],
     )?;
     println!("已推送到 {} 的 {} 分支", config.repository, config.branch);
     Ok(())
@@ -53,9 +69,12 @@ fn ensure_repo(output: &Path, repository: &str, branch: &str) -> Result<()> {
     }
     let current = git(output, &["remote", "get-url", "origin"])?;
     let current = String::from_utf8_lossy(&current.stdout).trim().to_string();
-    if current != repository {
+    // The push URL can differ from the fetch URL, or list several remotes.
+    let push = git(output, &["remote", "get-url", "--push", "--all", "origin"])?;
+    if current != repository || String::from_utf8_lossy(&push.stdout).trim() != repository {
         bail!(
-            "public 里的 origin 是 {current}，配置里是 {repository}。请确认要发布的仓库，blogshow 不会改远程地址。"
+            "{} 里的 origin 或推送地址与站点设置不一致。请核对发布仓库，blogshow 不会修改远程地址。",
+            output.display()
         );
     }
     Ok(())
@@ -63,6 +82,7 @@ fn ensure_repo(output: &Path, repository: &str, branch: &str) -> Result<()> {
 
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
     let output = Command::new("git")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .args(args)
         .current_dir(dir)
         .output()

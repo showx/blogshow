@@ -1,11 +1,13 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use regex::Regex;
-use serde_yaml::Value;
-use std::sync::LazyLock;
+use serde_yaml::{Mapping, Value};
+use tempfile::NamedTempFile;
 
 use crate::config::Config;
 use crate::util::{mtime_date, parse_date, safe_segment};
@@ -31,21 +33,39 @@ pub struct Document {
     pub tags: Vec<String>,
     pub draft: bool,
     pub nav: bool,
+    pub summary_raw: String,
     pub summary: String,
     pub cover_raw: String,
     pub cover_url: String,
     pub body: String,
     pub html: String,
     pub reading_minutes: u32,
+    pub source: Option<String>,
     pub source_path: PathBuf,
     pub source_dir: PathBuf,
 }
 
-pub fn load_documents(root: &Path, config: &Config, kind: DocKind) -> Result<Vec<Document>> {
-    let dir = root.join(match kind {
+pub(crate) fn document_dir(root: &Path, config: &Config, kind: DocKind) -> Result<PathBuf> {
+    let name = match kind {
         DocKind::Post => &config.posts_dir,
         DocKind::Page => &config.pages_dir,
-    });
+    };
+    let mut dir = root.to_path_buf();
+    for part in Path::new(name).components() {
+        match part {
+            Component::CurDir => continue,
+            Component::Normal(part) => dir.push(part),
+            _ => bail!("文库目录必须位于博客目录内：{name}"),
+        }
+        if dir.is_symlink() {
+            bail!("文库目录不能经过符号链接：{}", dir.display());
+        }
+    }
+    Ok(dir)
+}
+
+pub fn load_documents(root: &Path, config: &Config, kind: DocKind) -> Result<Vec<Document>> {
+    let dir = document_dir(root, config, kind)?;
     let mut files = Vec::new();
     collect_markdown(&dir, &mut files)?;
     files.sort();
@@ -57,8 +77,39 @@ pub fn load_documents(root: &Path, config: &Config, kind: DocKind) -> Result<Vec
     Ok(docs)
 }
 
-fn collect_markdown(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    if !dir.exists() {
+/// Read a single source without scanning and parsing the rest of the library.
+pub fn load_document(root: &Path, config: &Config, path: &Path) -> Result<Document> {
+    if !is_markdown(path) {
+        bail!("只能打开 Markdown 文件");
+    }
+    for kind in [DocKind::Post, DocKind::Page] {
+        let mut dir = document_dir(root, config, kind)?;
+        let Ok(rel) = path.strip_prefix(&dir) else {
+            continue;
+        };
+        for part in rel.components() {
+            let Component::Normal(part) = part else {
+                bail!("文档路径无效");
+            };
+            dir.push(part);
+            if part.to_string_lossy().starts_with('.') || dir.is_symlink() {
+                bail!("文档路径无效");
+            }
+        }
+        if dir.is_file() {
+            return load_one(path, kind).with_context(|| format!("解析 {}", path.display()));
+        }
+    }
+    bail!("文库中找不到 {}", path.display())
+}
+
+fn is_markdown(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
+}
+
+pub(crate) fn collect_markdown(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    if !dir.try_exists()? {
         return Ok(());
     }
     let mut entries = fs::read_dir(dir)
@@ -72,9 +123,10 @@ fn collect_markdown(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
             continue;
         }
         let path = entry.path();
-        if path.is_dir() {
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
             collect_markdown(&path, out)?;
-        } else if name.ends_with(".md") || name.ends_with(".markdown") {
+        } else if kind.is_file() && is_markdown(&path) {
             out.push(path);
         }
     }
@@ -112,7 +164,8 @@ fn load_one(path: &Path, kind: DocKind) -> Result<Document> {
         .unwrap_or(date);
     let category = matter.category.unwrap_or_default();
     let nav = matter.nav.unwrap_or(kind == DocKind::Page);
-    let summary = summarize(&body, matter.summary);
+    let summary_raw = matter.summary.unwrap_or_default();
+    let summary = summarize(&body, &summary_raw);
     let reading_minutes = reading_minutes(&body);
     Ok(Document {
         kind,
@@ -129,12 +182,14 @@ fn load_one(path: &Path, kind: DocKind) -> Result<Document> {
         tags: matter.tags,
         draft: matter.draft,
         nav,
+        summary_raw,
         summary,
         cover_raw: matter.cover.unwrap_or_default(),
         cover_url: String::new(),
         body,
         html: String::new(),
         reading_minutes,
+        source: matter.source,
         source_path: path.to_path_buf(),
         source_dir: path
             .parent()
@@ -163,6 +218,7 @@ fn dedup_slugs(docs: &mut [Document]) {
 }
 
 struct FrontMatter {
+    source: Option<String>,
     title: Option<String>,
     slug: Option<String>,
     date: Option<String>,
@@ -176,83 +232,59 @@ struct FrontMatter {
 }
 
 fn split_front_matter(input: &str) -> Result<(FrontMatter, String)> {
-    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
-    let input = input.replace("\r\n", "\n");
-    if !input.starts_with("---\n") {
-        return Ok((empty_matter(), input));
-    }
-    let rest = &input[4..];
-    let mut yaml = Vec::new();
-    let mut closed = false;
-    let mut body = Vec::new();
-    for (index, line) in rest.lines().enumerate() {
-        if !closed {
-            if line.trim() == "---" {
-                closed = true;
-                continue;
-            }
-            if index == 0 && line.trim().is_empty() {
-                continue;
-            }
-            yaml.push(line);
-        } else {
-            body.push(line);
-        }
-    }
-    if !closed {
-        bail!("前言缺少结束标记 ---");
-    }
-    let matter = parse_matter(&yaml.join("\n"))?;
-    Ok((matter, body.join("\n")))
-}
-
-fn empty_matter() -> FrontMatter {
-    FrontMatter {
-        title: None,
-        slug: None,
-        date: None,
-        updated: None,
-        category: None,
-        tags: Vec::new(),
-        draft: false,
-        summary: None,
-        cover: None,
-        nav: None,
-    }
-}
-
-fn parse_matter(yaml: &str) -> Result<FrontMatter> {
-    if yaml.trim().is_empty() {
-        return Ok(empty_matter());
-    }
-    let value: Value = serde_yaml::from_str(yaml).context("前言不是合法的 YAML")?;
-    let Some(map) = value.as_mapping() else {
-        bail!("前言需要写成键值");
+    let (map, body) = split_markdown(input)?;
+    let matter = FrontMatter {
+        source: optional_string(&map, "source"),
+        title: optional_string(&map, "title"),
+        slug: optional_string(&map, "slug"),
+        date: optional_string(&map, "date"),
+        updated: optional_string(&map, "updated"),
+        category: optional_string(&map, "category"),
+        summary: optional_string(&map, "summary"),
+        cover: optional_string(&map, "cover"),
+        draft: optional_bool(&map, "draft").unwrap_or(false),
+        nav: optional_bool(&map, "nav"),
+        tags: map.get("tags").map(tags_from).unwrap_or_default(),
     };
-    let mut matter = empty_matter();
-    matter.title = optional_string(map, "title");
-    matter.slug = optional_string(map, "slug");
-    matter.date = optional_string(map, "date");
-    matter.updated = optional_string(map, "updated");
-    matter.category = optional_string(map, "category");
-    matter.summary = optional_string(map, "summary");
-    matter.cover = optional_string(map, "cover");
-    matter.draft = optional_bool(map, "draft").unwrap_or(false);
-    matter.nav = optional_bool(map, "nav");
-    if let Some(tags) = map.get(Value::String("tags".into())) {
-        matter.tags = tags_from(tags);
-    }
-    Ok(matter)
+    Ok((matter, body.replace("\r\n", "\n")))
 }
 
-fn optional_string(map: &serde_yaml::Mapping, key: &str) -> Option<String> {
-    map.get(Value::String(key.into()))
+// Both read and save must agree on where the YAML ends. An indented "---" can
+// be part of a YAML block scalar. Only the first empty line is a separator.
+pub(crate) fn split_markdown(input: &str) -> Result<(Mapping, &str)> {
+    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
+    let Some(rest) = input
+        .strip_prefix("---\n")
+        .or_else(|| input.strip_prefix("---\r\n"))
+    else {
+        return Ok((Mapping::new(), input));
+    };
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim_end() == "---" {
+            let map = serde_yaml::from_str::<Option<Mapping>>(&rest[..offset])
+                .context("文章开头需要使用 YAML 键值对")?
+                .unwrap_or_default();
+            let body = &rest[offset + line.len()..];
+            let body = body
+                .strip_prefix("\r\n")
+                .or_else(|| body.strip_prefix('\n'))
+                .unwrap_or(body);
+            return Ok((map, body));
+        }
+        offset += line.len();
+    }
+    bail!("前言缺少结束标记 ---")
+}
+
+fn optional_string(map: &Mapping, key: &str) -> Option<String> {
+    map.get(key)
         .and_then(scalar_string)
         .filter(|value| !value.is_empty())
 }
 
-fn optional_bool(map: &serde_yaml::Mapping, key: &str) -> Option<bool> {
-    let value = map.get(Value::String(key.into()))?;
+fn optional_bool(map: &Mapping, key: &str) -> Option<bool> {
+    let value = map.get(key)?;
     match value {
         Value::Bool(flag) => Some(*flag),
         Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
@@ -305,8 +337,8 @@ fn first_heading(body: &str) -> Option<String> {
 }
 
 fn split_dated_stem(stem: &str) -> (Option<NaiveDate>, String) {
-    if stem.len() >= 11 {
-        let (date_part, rest) = stem.split_at(10);
+    if let Some(date_part) = stem.get(..10) {
+        let rest = &stem[10..];
         if matches!(rest.chars().next(), Some('-' | '_')) {
             if let Some(date) = parse_date(date_part) {
                 let slug = rest.trim_start_matches(['-', '_']).to_string();
@@ -319,12 +351,9 @@ fn split_dated_stem(stem: &str) -> (Option<NaiveDate>, String) {
     (None, stem.to_string())
 }
 
-fn summarize(body: &str, explicit: Option<String>) -> String {
-    if let Some(summary) = explicit {
-        let summary = summary.trim();
-        if !summary.is_empty() {
-            return truncate(summary, 200);
-        }
+fn summarize(body: &str, explicit: &str) -> String {
+    if !explicit.trim().is_empty() {
+        return truncate(explicit.trim(), 200);
     }
     let mut text = String::new();
     let mut in_code = false;
@@ -361,10 +390,10 @@ fn truncate(input: &str, limit: usize) -> String {
 
 fn reading_minutes(body: &str) -> u32 {
     let chars = body.chars().filter(|ch| !ch.is_whitespace()).count();
-    ((chars / 400).max(1)) as u32
+    chars.div_ceil(400).max(1) as u32
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default, serde::Deserialize)]
 pub struct MarkdownDraft {
     pub title: String,
     pub date: String,
@@ -372,82 +401,95 @@ pub struct MarkdownDraft {
     pub tags: Vec<String>,
     pub draft: bool,
     pub summary: String,
+    // None keeps the original front matter for callers that do not edit covers.
+    pub cover: Option<String>,
     pub body: String,
     pub is_page: bool,
     pub nav: bool,
 }
 
+impl MarkdownDraft {
+    pub(crate) fn write_to(&self, writer: &mut impl Write, mut map: Mapping) -> Result<()> {
+        if self.title.trim().is_empty() {
+            bail!("标题不能为空");
+        }
+        put_string(&mut map, "title", self.title.trim());
+        if !self.is_page || !self.date.trim().is_empty() {
+            let date = NaiveDate::parse_from_str(self.date.trim(), "%Y-%m-%d")
+                .context("请使用有效的日期，格式为 YYYY-MM-DD")?;
+            // An imported post may have a time and time zone the editor doesn't show.
+            if optional_string(&map, "date")
+                .as_deref()
+                .and_then(parse_date)
+                != Some(date)
+            {
+                put_string(&mut map, "date", &date.to_string());
+            }
+        }
+        for (key, value) in [
+            ("category", self.category.trim()),
+            ("summary", self.summary.trim()),
+        ] {
+            if value.is_empty() {
+                map.remove(key);
+            } else {
+                put_string(&mut map, key, value);
+            }
+        }
+        if let Some(cover) = self.cover.as_deref().map(str::trim) {
+            if cover.is_empty() {
+                map.remove("cover");
+            } else {
+                put_string(&mut map, "cover", cover);
+            }
+        }
+        if self.tags.is_empty() {
+            map.remove("tags");
+        } else {
+            map.insert("tags".into(), serde_yaml::to_value(&self.tags)?);
+        }
+        map.insert("draft".into(), self.draft.into());
+        if self.is_page {
+            map.insert("nav".into(), self.nav.into());
+        }
+        let yaml = serde_yaml::to_string(&map).context("无法写出文章前言")?;
+        let yaml = yaml.strip_prefix("---\n").unwrap_or(&yaml);
+        write!(writer, "---\n{yaml}---\n\n{}", self.body)?;
+        Ok(())
+    }
+}
+
 pub fn save_document(path: &Path, draft: &MarkdownDraft) -> Result<()> {
-    let existing = fs::read_to_string(path).unwrap_or_default();
-    let mut map = yaml_map_from(&existing);
-    put_string(&mut map, "title", draft.title.trim());
-    put_string(&mut map, "date", draft.date.trim());
-    if draft.category.trim().is_empty() {
-        map.remove(Value::String("category".into()));
+    let parent = path.parent().context("文档路径无效")?;
+    let (map, permissions) = match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if !meta.is_file() || meta.permissions().readonly() {
+                bail!("无法写入 {}", path.display());
+            }
+            let source = fs::read_to_string(path)?;
+            let (map, _) = split_markdown(&source)?;
+            (map, Some(meta.permissions()))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(parent)?;
+            (Mapping::new(), None)
+        }
+        Err(err) => return Err(err.into()),
+    };
+    // Stage beside the source so the final rename is atomic on the same filesystem.
+    let mut pending = NamedTempFile::new_in(parent)?;
+    draft.write_to(&mut pending, map)?;
+    if let Some(permissions) = permissions {
+        pending.as_file().set_permissions(permissions)?;
+        pending.persist(path)?;
     } else {
-        put_string(&mut map, "category", draft.category.trim());
+        pending.persist_noclobber(path)?;
     }
-    if draft.tags.is_empty() {
-        map.remove(Value::String("tags".into()));
-    } else {
-        map.insert(
-            Value::String("tags".into()),
-            Value::Sequence(draft.tags.iter().cloned().map(Value::String).collect()),
-        );
-    }
-    map.insert(Value::String("draft".into()), Value::Bool(draft.draft));
-    if draft.summary.trim().is_empty() {
-        map.remove(Value::String("summary".into()));
-    } else {
-        put_string(&mut map, "summary", draft.summary.trim());
-    }
-    if draft.is_page {
-        map.insert(Value::String("nav".into()), Value::Bool(draft.nav));
-    }
-    let mut yaml = serde_yaml::to_string(&map).context("无法写出文章前言")?;
-    if let Some(rest) = yaml.strip_prefix("---\n") {
-        yaml = rest.to_string();
-    }
-    if !yaml.ends_with('\n') {
-        yaml.push('\n');
-    }
-    let body = draft.body.trim_end_matches(['\n', '\r']);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, format!("---\n{yaml}---\n\n{body}\n"))?;
     Ok(())
 }
 
-fn put_string(map: &mut serde_yaml::Mapping, key: &str, value: &str) {
-    map.insert(
-        Value::String(key.into()),
-        Value::String(value.to_string()),
-    );
-}
-
-fn yaml_map_from(input: &str) -> serde_yaml::Mapping {
-    let input = input
-        .strip_prefix('\u{feff}')
-        .unwrap_or(input)
-        .replace("\r\n", "\n");
-    if !input.starts_with("---\n") {
-        return serde_yaml::Mapping::new();
-    }
-    let mut lines = Vec::new();
-    for line in input[4..].lines() {
-        if line.trim() == "---" {
-            break;
-        }
-        lines.push(line);
-    }
-    serde_yaml::from_str::<Value>(&lines.join("\n"))
-        .ok()
-        .and_then(|value| match value {
-            Value::Mapping(map) => Some(map),
-            _ => None,
-        })
-        .unwrap_or_default()
+fn put_string(map: &mut Mapping, key: &str, value: &str) {
+    map.insert(key.into(), value.into());
 }
 
 #[cfg(test)]
@@ -463,37 +505,93 @@ mod tests {
         assert_eq!(matter.title.as_deref(), Some("灯"));
         assert_eq!(matter.tags, vec!["生活".to_string(), "diy".to_string()]);
         assert!(body.starts_with("hello"));
-        assert_eq!(summarize("段落一\n\n段落二", None), "段落一 段落二");
+        assert_eq!(summarize("段落一\n\n段落二", ""), "段落一 段落二");
     }
 
     #[test]
-    fn save_keeps_body_and_title() {
-        let path = std::env::temp_dir().join(format!(
-            "blogshow-draft-{}.md",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        save_document(
-            &path,
-            &MarkdownDraft {
-                title: "显示器灯".into(),
-                date: "2026-10-16".into(),
-                category: "生活".into(),
-                tags: vec!["diy".into()],
-                draft: false,
-                summary: "摘要".into(),
-                body: "正文 ![图](../media/a.jpg)".into(),
-                is_page: false,
-                nav: false,
-            },
-        )
-        .unwrap();
+    fn saving_preserves_whitespace_and_unedited_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("显示器照明.md");
+        let original = "\u{feff}---\r\nslug: desk-lamp\r\ndate: 2026-10-16T09:45:00+08:00\r\ncover: ../media/a.jpg\r\nupdated: 2026-10-19\r\nextra:\r\n  notes: |\r\n    ---\r\n    keep\r\n---\r\n\r\n正文\r\n";
+        fs::write(&path, original).unwrap();
+        let initial = load_one(&path, DocKind::Post).unwrap();
+        assert_eq!(initial.summary, "正文");
+        assert!(initial.summary_raw.is_empty());
+        assert_eq!(initial.body, "正文\n");
+        let mut draft = MarkdownDraft {
+            title: "# 灯: [改造]".into(),
+            date: "2026-10-16".into(),
+            category: "生活: 改造".into(),
+            tags: vec!["diy".into(), "#1".into()],
+            body: "\n    正文 ![图](../media/a.jpg)  \n\n\n".into(),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            save_document(&path, &draft).unwrap();
+            let doc = load_one(&path, DocKind::Post).unwrap();
+            assert_eq!(doc.slug, "desk-lamp");
+            assert_eq!(doc.title, draft.title);
+            assert_eq!(doc.tags, draft.tags);
+            assert_eq!(doc.cover_raw, "../media/a.jpg");
+            assert_eq!(doc.updated.to_string(), "2026-10-19");
+            assert_eq!(doc.body, "\n    正文 ![图](../media/a.jpg)  \n\n\n");
+            assert!(doc.summary_raw.is_empty());
+            draft.body = doc.body;
+        }
         let text = fs::read_to_string(&path).unwrap();
-        assert!(text.contains("显示器灯"));
-        assert!(text.contains("正文"));
-        assert!(text.contains("../media/a.jpg"));
-        let _ = fs::remove_file(path);
+        let (map, _) = split_markdown(&text).unwrap();
+        assert_eq!(map["date"], "2026-10-16T09:45:00+08:00");
+        assert_eq!(map["extra"]["notes"], "---\nkeep\n");
+
+        draft.summary = "长摘要".repeat(150);
+        draft.body = "没有结尾换行".into();
+        save_document(&path, &draft).unwrap();
+        let doc = load_one(&path, DocKind::Post).unwrap();
+        assert_eq!(doc.summary_raw, draft.summary);
+        assert_eq!(doc.body, draft.body);
+    }
+
+    #[test]
+    fn invalid_date_or_invalid_yaml_never_replaces_existing_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.md");
+        let mut draft = MarkdownDraft {
+            title: "测试".into(),
+            date: "2026-02-29".into(),
+            ..Default::default()
+        };
+        fs::write(&path, "原稿").unwrap();
+        assert!(save_document(&path, &draft).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "原稿");
+        draft.date = "2026-02-28".into();
+        for bad in ["---\nslug: [\n---\n原稿", "---\nslug: 未闭合\n原稿"] {
+            fs::write(&path, bad).unwrap();
+            assert!(save_document(&path, &draft).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+        }
+    }
+
+    #[test]
+    fn loads_single_unicode_filename_without_parsing_neighbors() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let config = crate::config::load_config(root).unwrap();
+        fs::create_dir_all(root.join("posts/随笔")).unwrap();
+        let path = root.join("posts/随笔/没有日期的标题.markdown");
+        fs::write(&path, "正文").unwrap();
+        fs::write(root.join("posts/bad.md"), "---\n未闭合").unwrap();
+        let doc = load_document(root, &config, &path).unwrap();
+        assert_eq!(doc.slug, "没有日期的标题");
+        assert_eq!(doc.title, "没有日期的标题");
+        let outside = root.join("other.md");
+        fs::write(&outside, "文库外").unwrap();
+        assert!(load_document(root, &config, &outside).is_err());
+        assert!(load_document(root, &config, &root.join("posts/../other.md")).is_err());
+        #[cfg(unix)]
+        {
+            let link = root.join("posts/link.md");
+            std::os::unix::fs::symlink(outside, &link).unwrap();
+            assert!(load_document(root, &config, &link).is_err());
+        }
     }
 }

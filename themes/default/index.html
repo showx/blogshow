@@ -1,37 +1,31 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="hero">
-  <div>
-    <h1>{{ site.title }}</h1>
-    {% if site.subtitle %}<p class="subtitle">{{ site.subtitle }}</p>{% endif %}
-  </div>
-  {% if site.has_avatar %}<img class="avatar" src="{{ site.avatar }}" alt="">{% endif %}
-</section>
 {% if posts %}
-<section class="post-list">
+<section class="post-list" aria-label="文章列表">
   {% for post in posts %}
-  <a class="post-item" href="{{ post.url }}">
+  <a class="post-item{% if loop.first and page == 1 %} lead{% endif %}" href="{{ post.url }}">
     <div>
       <p class="meta">
+        {% if post.draft %}<strong>草稿</strong>{% endif %}
+        {% if post.category %}<span class="category">{{ post.category }}</span>{% endif %}
         <time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
-        {% if post.category %} · {{ post.category }}{% endif %}
-        · {{ post.reading_minutes }} 分钟
+        <span>{{ post.reading_minutes }} 分钟阅读</span>
       </p>
       <h2>{{ post.title }}</h2>
       {% if post.summary %}<p class="summary">{{ post.summary }}</p>{% endif %}
     </div>
-    {% if post.cover %}<img class="post-cover" src="{{ post.cover }}" alt="">{% endif %}
+    {% if post.cover %}<img class="post-cover" src="{{ post.cover }}" alt=""{% if not loop.first %} loading="lazy"{% endif %}>{% endif %}
   </a>
   {% endfor %}
 </section>
 {% else %}
-<p class="empty">还没有文章。在 blogshow 窗口里新建一篇，写完后点「预览网站」。</p>
+<p class="empty">还没有公开的文章。</p>
 {% endif %}
 {% if total_pages > 1 %}
-<nav class="pager">
-  {% if newer_url %}<a href="{{ newer_url }}">较新</a>{% else %}<span></span>{% endif %}
-  <span>{{ page }} / {{ total_pages }}</span>
-  {% if older_url %}<a href="{{ older_url }}">较早</a>{% else %}<span></span>{% endif %}
+<nav class="pager" aria-label="文章分页">
+  {% if newer_url %}<a rel="prev" href="{{ newer_url }}">← 上一页</a>{% endif %}
+  <span>第 {{ page }} 页，共 {{ total_pages }} 页</span>
+  {% if older_url %}<a rel="next" href="{{ older_url }}">下一页 →</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

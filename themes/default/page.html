@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<article>
+<article class="reading">
   <header class="page-head">
+    {% if post.draft %}<p class="meta"><strong>草稿</strong></p>{% endif %}
     <h1>{{ post.title }}</h1>
   </header>
   <div class="post-body">

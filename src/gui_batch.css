@@ -1,0 +1,45 @@
+#open-batch { width:auto; padding:0 4px; margin-left:2px }
+#open-batch:not(:disabled):hover { color:var(--blue) }
+#list-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#batch { width:min(806px,94vw); height:min(572px,88vh) }
+#batch[open] { display:flex; flex-direction:column; overflow:hidden }
+#batch small,#batch-count { color:var(--hint); font-size:12px }
+.batch-body { display:grid; flex:1; min-height:0; grid-template-columns:55fr 45fr }
+.batch-body section { padding:18px 22px; min-width:0; overflow:auto }
+.batch-body section:first-child { background:var(--stage); border-right:1px solid var(--line); display:flex; flex-direction:column; padding-bottom:0 }
+#batch-search { background:var(--bg); height:34px; flex:none; font-size:13px }
+.batch-selection { display:flex; gap:6px; align-items:center; padding:11px 0; font-size:12px; color:var(--hint); border-bottom:1px solid var(--line) }
+.batch-selection button { padding:4px 6px }
+.batch-selection label { padding:0 3px; cursor:pointer; gap:11px }
+#batch-selected[aria-pressed="true"] { background:var(--tint); color:var(--blue) }
+#batch-list { overflow:auto; flex:1; margin:0 -8px; padding:5px 0 10px }
+#batch-list label { grid-template-columns:15px minmax(0,1fr) auto; align-items:center; padding:10px 11px; gap:3px 10px; cursor:pointer; border-radius:6px }
+#batch-list label:hover { background:var(--hover) }
+#batch-list label:has(:checked) { background:var(--tint) }
+#batch-list label+label { margin-top:2px }
+#batch-list strong { font-weight:550; color:var(--ink); font-size:14px }
+#batch-list strong,#batch-list small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#batch-list time { color:var(--hint); font-size:11px; font-variant-numeric:tabular-nums }
+#batch-list em { color:var(--gold); font-size:11px; font-style:normal; margin-right:6px }
+#batch-list small { grid-column:2 / 4 }
+#batch-list .changed { color:var(--blue); font-weight:500 }
+#batch-list p { padding:22px; text-align:center; color:var(--hint) }
+.batch-body section+section { color:var(--text); font-size:13px; padding-block:22px }
+.batch-body label+input { margin-top:8px }
+.batch-body section+section label:not(:first-child),#batch-remove-group { margin-top:18px }
+#batch-remove { margin-top:8px; display:flex; align-items:center; flex-wrap:wrap; gap:7px; font-size:12px; max-height:126px; overflow:auto; padding:2px }
+#batch-remove button { background:var(--soft); padding:4px 8px; gap:4px; max-width:100% }
+#batch-remove button span { overflow:hidden; text-overflow:ellipsis }
+#batch-remove button:hover { color:var(--blue) }
+#batch-remove button[aria-pressed="true"] { color:var(--red); background:color-mix(in srgb,var(--red) 12%,var(--bg)) }
+#batch-remove button[aria-pressed="true"] span { text-decoration:line-through }
+#batch-remove .icon { width:13px; height:13px }
+#batch .hint { margin-top:24px; font-size:12px }
+#batch .actions { flex:none; align-items:center; padding:13px 18px 13px 23px; margin:0; border-top:1px solid var(--line) }
+#batch-reload { color:var(--blue) }
+@media (max-height:620px) {
+  .batch-body section+section { padding-block:14px }
+  .batch-body section+section label:not(:first-child),#batch-remove-group { margin-top:11px }
+  #batch .hint { margin-top:12px }
+  #batch-remove { max-height:68px }
+}

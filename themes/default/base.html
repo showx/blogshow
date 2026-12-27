@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% if page_title %}{{ page_title }} - {% endif %}{{ site.title }}</title>
+  <title>{% if page_title %}{{ page_title }} - {% elif page and page > 1 %}第 {{ page }} 页 - {% endif %}{{ site.title }}</title>
   <meta name="description" content="{{ description }}">
   <link rel="canonical" href="{{ canonical }}">
   <link rel="icon" href="{{ site.base_url }}assets/favicon.svg" type="image/svg+xml">
@@ -14,38 +14,52 @@
   <meta property="og:url" content="{{ canonical }}">
   <meta property="og:type" content="{{ og_type }}">
   {% if og_image %}<meta property="og:image" content="{{ og_image }}">{% endif %}
-  <meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17191f" media="(prefers-color-scheme: dark)">
 </head>
-<body>
-  <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="{{ site.base_url }}">{{ site.title }}</a>
-      <nav class="nav">
-        {% for item in nav %}
-        <a href="{{ item.url }}" {% if item.current %}class="current" aria-current="page"{% endif %}>{{ item.title }}</a>
-        {% endfor %}
-      </nav>
-      <div class="header-links">
-        {% if site.has_github %}<a href="{{ site.github }}">GitHub</a>{% endif %}
-        <a href="{{ site.base_url }}atom.xml">订阅</a>
+<body id="top">
+  <a class="skip" href="#content">跳到正文</a>
+  <header class="site-header wrap{% if page %} home{% endif %}">
+    <div class="identity">
+      {% if site.has_avatar %}
+      <img class="avatar" src="{{ site.avatar }}" alt="">
+      {% else %}
+      <img class="mark" src="{{ site.base_url }}assets/favicon.svg" width="32" height="32" alt="">
+      {% endif %}
+      {% if page %}
+      <div>
+        <h1><a class="brand" href="{{ site.base_url }}">{{ site.title }}</a></h1>
+        {% if site.subtitle %}<p class="subtitle">{{ site.subtitle }}</p>{% endif %}
       </div>
+      {% else %}
+      <a class="brand" href="{{ site.base_url }}">{{ site.title }}</a>
+      {% endif %}
+    </div>
+    <nav class="nav" aria-label="主导航">
+      {% for item in nav %}
+      <a href="{{ item.url }}"{% if item.current %} class="current" aria-current="page"{% endif %}>{{ item.title }}</a>
+      {% endfor %}
+    </nav>
+    <div class="header-links">
+      {% if site.has_github %}<a href="{{ site.github }}">GitHub <span aria-hidden="true">↗</span></a>{% endif %}
+      <a href="{{ site.base_url }}atom.xml" aria-label="订阅 Atom 源" title="订阅 Atom 源">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="4" cy="16" r="1.6" fill="currentColor"/>
+          <path d="M3.5 9a7.5 7.5 0 0 1 7.5 7.5m-7.5-13a13 13 0 0 1 13 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </a>
     </div>
   </header>
-  <main>
+  <main id="content" tabindex="-1">
     <div class="wrap">
       {% block content %}{% endblock %}
     </div>
   </main>
-  <footer class="site-footer">
-    <div class="wrap">
-      <p>
-        {% if site.author %}{{ site.author }} · {% endif %}
-        <a href="{{ site.base_url }}tags/">标签</a>
-        · <a href="{{ site.base_url }}archives/">归档</a>
-      </p>
-      <p class="credit">由 <a href="https://github.com/showx/blogshow">blogshow</a> 生成</p>
-    </div>
+  <footer class="site-footer wrap">
+    <span>© {{ site.year }} {% if site.author %}{{ site.author }}{% else %}{{ site.title }}{% endif %}</span>
+    <a href="{{ site.base_url }}archives/">归档</a>
+    <a href="{{ site.base_url }}tags/">标签</a>
+    <a href="#top">回到顶部 ↑</a>
   </footer>
 </body>
 </html>

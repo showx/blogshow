@@ -1,29 +1,56 @@
 {% extends "base.html" %}
 {% block content %}
-<article>
+<div class="reading">
   <header class="post-head">
     <p class="meta">
-      <time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
-      {% if post.category %} · <a href="{{ post.category_url }}">{{ post.category }}</a>{% endif %}
-      · {{ post.reading_minutes }} 分钟阅读
+      {% if post.draft %}<strong>草稿</strong>{% endif %}
+      {% if post.category %}<span class="posted-in"><a href="{{ post.category_url }}">{{ post.category }}</a></span>{% endif %}
+      <time class="date" datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+      <span>{{ post.reading_minutes }} 分钟阅读</span>
     </p>
-    <h1>{{ post.title }}</h1>
-    {% if post.tags %}
-    <ul class="tags">
-      {% for tag in post.tags %}
-      <li><a href="{{ tag.url }}">{{ tag.name }}</a></li>
-      {% endfor %}
-    </ul>
-    {% endif %}
+    <h1 class="title">{{ post.title }}</h1>
   </header>
-  <div class="post-body">
+  <details class="contents" hidden>
+    <summary>文章目录</summary>
+    <nav aria-label="文章目录"></nav>
+  </details>
+  <article class="post-body markdown-body">
     {{ post.html | safe }}
-  </div>
-</article>
-{% if newer or older %}
-<nav class="neighbors">
-  {% if newer %}<a href="{{ newer.url }}">较新的 · {{ newer.title }}</a>{% endif %}
-  {% if older %}<a href="{{ older.url }}">较早的 · {{ older.title }}</a>{% endif %}
-</nav>
-{% endif %}
+  </article>
+  {% if post.tags %}
+  <ul class="tags" aria-label="文章标签">
+    {% for tag in post.tags %}
+    <li><a class="tag" rel="tag" href="{{ tag.url }}">#{{ tag.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if newer or older %}
+  <nav class="neighbors" aria-label="相邻文章">
+    {% if newer %}<a rel="prev" href="{{ newer.url }}"><span>← 较新一篇</span>{{ newer.title }}</a>{% endif %}
+    {% if older %}<a rel="next" href="{{ older.url }}"><span>较早一篇 →</span>{{ older.title }}</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+<script type="module">
+  const headings = document.querySelectorAll(".post-body > h2, .post-body > h3");
+  if (headings.length >= 3) {
+    const contents = document.querySelector(".contents");
+    const nav = contents.querySelector("nav");
+    headings.forEach((heading, i) => {
+      if (!heading.id) {
+        let id = "section-" + (i + 1);
+        while (document.getElementById(id)) id += "-";
+        heading.id = id;
+      }
+      const link = document.createElement("a");
+      link.href = "#" + encodeURIComponent(heading.id);
+      link.textContent = heading.textContent;
+      if (heading.tagName === "H3") link.className = "subheading";
+      nav.append(link);
+    });
+    contents.hidden = false;
+    // 直接打开目录链接时，浏览器初次查找的锚点可能还未生成。
+    if (location.hash.startsWith("#section-")) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
+</script>
 {% endblock %}

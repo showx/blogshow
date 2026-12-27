@@ -24,12 +24,13 @@ pub struct Config {
     pub media_dir: String,
     pub static_dir: String,
     pub theme_dir: String,
+    pub builtin_theme: bool,
     pub per_page: usize,
     pub repository: String,
     pub branch: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct FileConfig {
     site: SiteFile,
@@ -75,6 +76,7 @@ struct BuildFile {
     static_dir: String,
     #[serde(default)]
     theme_dir: String,
+    builtin_theme: bool,
     #[serde(default = "default_per_page")]
     per_page: usize,
 }
@@ -90,16 +92,6 @@ struct PublishFile {
 
 fn default_per_page() -> usize {
     10
-}
-
-impl Default for FileConfig {
-    fn default() -> Self {
-        Self {
-            site: SiteFile::default(),
-            build: BuildFile::default(),
-            publish: PublishFile::default(),
-        }
-    }
 }
 
 impl Default for SiteFile {
@@ -127,6 +119,7 @@ impl Default for BuildFile {
             media_dir: "media".to_string(),
             static_dir: "static".to_string(),
             theme_dir: "theme".to_string(),
+            builtin_theme: false,
             per_page: 10,
         }
     }
@@ -192,6 +185,7 @@ fn normalize(file: FileConfig) -> Config {
         media_dir: fallback(file.build.media_dir, "media"),
         static_dir: fallback(file.build.static_dir, "static"),
         theme_dir: fallback(file.build.theme_dir, "theme"),
+        builtin_theme: file.build.builtin_theme,
         per_page,
         repository: file.publish.repository.trim().to_string(),
         branch: fallback(file.publish.branch, "main"),

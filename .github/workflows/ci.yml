@@ -10,4 +10,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test
+      - name: Install WebKit and GTK development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev
+      - run: cargo fmt --check
+      - run: for file in src/gui*.js; do node --check "$file"; done
+      - run: node --test tests/gui_*.test.js
+      - run: cargo test --locked

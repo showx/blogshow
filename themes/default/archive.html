@@ -1,23 +1,55 @@
 {% extends "base.html" %}
 {% block content %}
-<header class="page-head">
+<header class="page-head archive-head">
   <h1>归档</h1>
-  <p class="intro">共 {{ total }} 篇</p>
+  <p class="intro" id="archive-count" role="status">共 {{ total }} 篇</p>
+  {% if groups %}
+  <input id="archive-search" type="search" aria-label="搜索标题、分类、标签或日期" placeholder="搜索标题、分类、标签或日期" hidden>
+  {% endif %}
 </header>
 {% for group in groups %}
 <section class="archive-group">
   <h2 class="group-year">{{ group.year }}</h2>
   <ol>
     {% for post in group.posts %}
-    <li>
-      <a href="{{ post.url }}">{{ post.title }}</a>
-      <time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+    <li data-keywords="{{ post.date_iso }} {{ post.date_display }} {{ post.category }} {% for tag in post.tags %}{{ tag.name }} {% endfor %}">
+      <a href="{{ post.url }}">
+        <time datetime="{{ post.date_iso }}">{{ post.date_iso[5:] }}</time>
+        <span>{% if post.draft %}<small>草稿</small> {% endif %}{{ post.title }}</span>
+      </a>
     </li>
     {% endfor %}
   </ol>
 </section>
 {% endfor %}
-{% if not groups %}
-<p class="empty">还没有可归档的文章。</p>
+{% if groups %}
+<script type="module">
+  const search = document.getElementById("archive-search");
+  const count = document.getElementById("archive-count");
+  const groups = Array.from(document.querySelectorAll(".archive-group"), section => ({
+    section,
+    entries: Array.from(section.querySelectorAll("li"), item => ({
+      item, text: (item.textContent + " " + item.dataset.keywords).toLowerCase()
+    }))
+  }));
+  function filterArchive() {
+    const words = search.value.trim().toLowerCase().split(/\s+/);
+    let matches = 0;
+    for (const { section, entries } of groups) {
+      const before = matches;
+      for (const { item, text } of entries) {
+        item.hidden = !words.every(word => text.includes(word));
+        if (!item.hidden) matches++;
+      }
+      section.hidden = matches === before;
+    }
+    count.textContent = matches ? "共 " + matches + " 篇" : "没有匹配的文章";
+  }
+  search.hidden = false;
+  search.addEventListener("input", filterArchive);
+  window.addEventListener("pageshow", filterArchive);
+</script>
+{% else %}
+<p class="empty">还没有归档的文章。</p>
 {% endif %}
 {% endblock %}

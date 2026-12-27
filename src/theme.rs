@@ -4,12 +4,12 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use minijinja::{Environment, Error, ErrorKind};
 
-pub fn environment(theme_dir: &Path) -> Environment<'static> {
+pub fn environment(theme_dir: &Path, builtin: bool) -> Environment<'static> {
     let theme_dir = theme_dir.to_path_buf();
     let mut env = Environment::new();
     env.set_loader(move |name| {
         let path = theme_dir.join(name);
-        if path.is_file() {
+        if !builtin && path.is_file() {
             return fs::read_to_string(&path)
                 .map(Some)
                 .map_err(|err| Error::new(ErrorKind::InvalidOperation, err.to_string()));
@@ -19,15 +19,15 @@ pub fn environment(theme_dir: &Path) -> Environment<'static> {
     env
 }
 
-pub fn install_assets(theme_dir: &Path, output_assets: &Path) -> Result<()> {
+pub fn install_assets(theme_dir: &Path, output_assets: &Path, builtin: bool) -> Result<()> {
     fs::create_dir_all(output_assets)?;
     let bundled = theme_dir.join("assets");
-    if bundled.is_dir() {
+    if !builtin && bundled.is_dir() {
         crate::media::copy_tree(&bundled, output_assets, &mut Vec::new())?;
     }
     for name in ["style.css", "favicon.svg"] {
         let destination = output_assets.join(name);
-        if !destination.exists() {
+        if builtin || !destination.exists() {
             if let Some(bytes) = embedded_asset(name) {
                 fs::write(&destination, bytes)
                     .with_context(|| format!("无法写入 {}", destination.display()))?;

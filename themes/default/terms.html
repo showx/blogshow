@@ -2,11 +2,12 @@
 {% block content %}
 <header class="page-head">
   <h1>{{ heading }}</h1>
+  {% if terms %}<p class="intro">共 {{ terms | length }} 个</p>{% endif %}
 </header>
 {% if terms %}
 <ul class="term-list">
   {% for term in terms %}
-  <li><a href="{{ term.url }}">{{ term.name }} <span>{{ term.count }}</span></a></li>
+  <li><a href="{{ term.url }}">{{ term.name }} <span>{{ term.count }} 篇</span></a></li>
   {% endfor %}
 </ul>
 {% else %}

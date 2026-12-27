@@ -1,0 +1,84 @@
+#open-history { color:var(--hint); padding:0 6px; gap:5px; font-size:12px }
+#open-history .icon { width:16px; height:16px }
+#check-site { padding:0 10px }
+@media (max-width:1170px) {
+  #open-history span,#check-site span { display:none }
+  #check-site { padding:0 7px }
+}
+#open-history:hover,#check-site:hover { color:var(--blue) }
+#app:has(#workspace[hidden]) #open-history { display:none }
+@container (min-width:451px) and (max-width:485px) {
+  #tools { gap:2px; padding-inline:9px }
+  #tools .divider { margin-inline:4px }
+}
+#versions[open],#compare-file[open],#preflight[open] { display:flex; flex-direction:column; overflow:hidden; max-height:90vh; color:var(--text) }
+#versions { width:min(900px,94vw); height:min(636px,85vh) }
+.review-head { display:flex; align-items:center; flex:none; gap:12px; padding:15px 18px 15px 23px; border-bottom:1px solid var(--line) }
+.review-head h2 { margin:0; font-size:17px; color:var(--ink); white-space:nowrap }
+#version-file { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--hint); font-size:12px }
+#checkpoint { color:var(--blue); gap:4px }
+#versions>.error,#compare-file>.error { padding:0 20px 12px }
+#versions .actions,#compare-file .actions,#preflight .actions { flex:none; align-items:center; padding:13px 18px 13px 23px; margin:0; border-top:1px solid var(--line) }
+#versions small,#preflight small { font-size:12px; color:var(--hint) }
+.version-grid { display:grid; grid-template-columns:205px 1fr; flex:1; min-height:0 }
+#version-list { padding:9px; background:var(--side); border-right:1px solid var(--line); overflow:auto }
+#version-list button { display:block; width:100%; text-align:left; padding:11px; margin-bottom:3px; font-size:13px; font-variant-numeric:tabular-nums }
+#version-list button[aria-current] { background:var(--tint); color:var(--blue) }
+#version-list small { display:block; margin-top:4px }
+.version-content { display:flex; flex-direction:column; min-width:0; min-height:0 }
+.version-controls { padding:13px 22px; display:flex; align-items:center; justify-content:space-between; flex:none }
+#version-view { padding:8px 26px 36px; overflow:auto; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text }
+#version-view:focus-visible { outline:2px solid var(--blue); outline-offset:-2px }
+#version-view h3 { font-size:22px; color:var(--ink) }
+#version-view pre,.diff-line { white-space:pre-wrap; tab-size:4; font:14px/1.85 Menlo,Consolas,"PingFang SC",monospace }
+.version-byline { color:var(--hint); padding:6px 0 13px; font-size:12px; border-bottom:1px solid var(--line); margin-bottom:15px }
+.version-summary { margin:0 0 16px; font-size:13px; color:var(--hint) }
+#versions .empty-state,#compare-file .empty-state { padding:38px 14px; font-size:13px; line-height:2; text-align:center; color:var(--hint) }
+.version-content .empty-state b { color:var(--ink); font-weight:550; font-size:15px }
+#version-view.comparing { padding:0 22px 22px }
+#versions,#compare-file { --addition:#1b744a; --removal:#a53736 }
+@media (prefers-color-scheme:dark) {
+  #versions,#compare-file { --addition:#91d6af; --removal:#ffaba4 }
+}
+.diff-key { padding:0 0 12px; display:flex; gap:18px; font-size:12px }
+.diff-line { display:flex; min-height:26px; padding:2px 8px; font-size:13px }
+.diff-line i { width:21px; flex:none; font-style:normal; user-select:none; -webkit-user-select:none }
+.diff-line span { min-width:0 }
+.diff-line.add,.diff-key span+span { color:var(--addition) }
+.diff-line.add { background:color-mix(in srgb, var(--addition) 10%, transparent) }
+.diff-line.remove,.diff-key span:first-child { color:var(--removal) }
+.diff-line.remove { background:color-mix(in srgb, var(--removal) 10%, transparent) }
+.diff-line.skip { color:var(--hint); background:var(--side); margin:5px 0; font-size:12px }
+#preflight { width:min(590px,92vw) }
+.review-body { overflow:auto; padding:20px 23px; min-height:0 }
+#check-result { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:16px; font-weight:600 }
+#check-result .icon { width:20px; height:20px }
+#check-result.attention { color:var(--gold) }
+#check-result.passed .icon { color:var(--blue); stroke-width:2.5 }
+#check-size { font-size:13px; margin-top:6px; color:var(--hint) }
+#check-issues:not(:empty) { max-height:35vh; overflow:auto; margin:17px -5px; padding:3px 5px; border-block:1px solid var(--line) }
+.issue { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding:10px 9px; text-align:left; white-space:normal; overflow-wrap:anywhere; font-size:13px }
+.issue+.issue { border-top:1px solid var(--soft) }
+.issue strong { display:block; font-weight:550; margin-bottom:2px }
+.issue .icon { color:var(--hint) }
+#check-target { display:flex; align-items:center; gap:10px; margin-top:17px; padding:12px 15px; background:var(--side); border-radius:7px }
+#check-target dl { margin:0; display:grid; grid-template-columns:40px minmax(0,1fr); flex:1; gap:4px; font-size:13px }
+#check-target dt { color:var(--hint) }
+#check-target dd { margin:0; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text }
+#check-media { display:block; margin-top:10px }
+#check-target[hidden]+#check-media { display:none }
+@media (max-height:700px) {
+  #details .actions { position:sticky; bottom:-1px; padding:10px 0; margin:10px 0 -14px; background:var(--bg); border-top:1px solid var(--line) }
+}
+
+/* External edits */
+#external { display:flex; align-items:center; gap:8px; flex:none; padding:6px 16px 6px 22px; color:var(--gold); font-size:13px; background:color-mix(in srgb, var(--gold) 8%,var(--bg)); border-bottom:1px solid color-mix(in srgb, var(--gold) 22%,var(--bg)) }
+#external button { padding:5px 9px; font-size:12.5px; font-weight:500 }
+#external button:hover { background:color-mix(in srgb, var(--gold) 11%,transparent); color:var(--gold) }
+#external-reload { background:var(--bg); box-shadow:0 0 0 1px color-mix(in srgb, var(--gold) 24%,transparent) }
+#compare-file { width:min(730px,93vw); height:min(560px,82vh) }
+#compare-file small,#compare-note { color:var(--hint); font-size:12px }
+#compare-view { padding:17px 23px 26px; overflow:auto; flex:1; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; outline:none }
+#compare-view:focus-visible { box-shadow:inset 0 0 0 2px var(--tint) }
+#compare-view .diff-key { position:sticky; top:-17px; background:var(--bg); padding-top:14px; margin-top:-14px }
+#modal-compare { margin-right:auto; color:var(--blue) }

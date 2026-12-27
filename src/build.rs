@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use chrono::Local;
 use minijinja::Environment;
 use serde::Serialize;
@@ -9,10 +10,13 @@ use serde::Serialize;
 use crate::config::{load_config, Config};
 use crate::content::{load_documents, DocKind, Document};
 use crate::markdown::{render_markdown, Highlighter};
-use crate::media::{absolutize_refs, copy_file, copy_tree, first_image, CopiedFile, MediaSession};
+use crate::media::{
+    absolutize_refs, copy_file, copy_tree, copy_tree_except, first_image, CopiedFile, MediaSession,
+};
 use crate::theme::{environment, install_assets};
 use crate::util::{
     absolute_url, display_date, encode_segment, escape_html, is_remote_url, is_video_src,
+    normalize_path,
 };
 
 pub struct BuildReport {
@@ -36,10 +40,57 @@ pub fn print_report(report: &BuildReport) {
 
 pub fn build_site(root: &Path, include_drafts: bool) -> Result<BuildReport> {
     let config = load_config(root)?;
+    build_configured_site(root, include_drafts, &config)
+}
+
+pub(crate) fn build_configured_site(
+    root: &Path,
+    include_drafts: bool,
+    config: &Config,
+) -> Result<BuildReport> {
+    let output = checked_output(root, config)?;
+    let parent = output.parent().context("无法确定生成目录")?;
+    fs::create_dir_all(parent)?;
+    // Render beside the destination, so template or media errors don't erase
+    // the previous site. A rename within the same file system needs no copy.
+    let staging = tempfile::Builder::new()
+        .prefix(".blogshow-build-")
+        .tempdir_in(parent)?;
+    let staged = staging.path().join("site");
+    fs::create_dir(&staged)?;
+    let mut report = build_into(root, include_drafts, config, &staged)?;
+    install_output(staging, &output)?;
+    report.output = output;
+    Ok(report)
+}
+
+pub(crate) fn build_into(
+    root: &Path,
+    include_drafts: bool,
+    config: &Config,
+    output: &Path,
+) -> Result<BuildReport> {
+    source_dirs(root, config)?;
     let mut warnings = Vec::new();
-    let mut posts = load_documents(root, &config, DocKind::Post)?;
-    let mut pages = load_documents(root, &config, DocKind::Page)?;
+    let mut posts = load_documents(root, config, DocKind::Post)?;
+    let mut pages = load_documents(root, config, DocKind::Page)?;
+    let highlighter = Highlighter::new();
+    let mut private_media = BTreeSet::new();
     if !include_drafts {
+        // The media directory traditionally also hosts unreferenced files.
+        // Remove only known draft attachments, keeping shared downloads.
+        let mut hidden = Vec::new();
+        for doc in posts.iter_mut().chain(&mut pages).filter(|doc| doc.draft) {
+            render_doc(
+                doc,
+                root,
+                config,
+                &highlighter,
+                &mut hidden,
+                &mut Vec::new(),
+            );
+        }
+        private_media.extend(hidden.into_iter().map(|item| item.from));
         posts.retain(|doc| !doc.draft);
         pages.retain(|doc| !doc.draft);
     }
@@ -52,50 +103,41 @@ pub fn build_site(root: &Path, include_drafts: bool) -> Result<BuildReport> {
     pages.sort_by(|left, right| left.title.cmp(&right.title));
     guard_page_slugs(&mut pages, &mut warnings);
 
-    let highlighter = Highlighter::new();
     let mut copies = Vec::new();
-    render_docs(
-        &mut posts,
-        root,
-        &config,
-        &highlighter,
-        &mut copies,
-        &mut warnings,
-    );
-    render_docs(
-        &mut pages,
-        root,
-        &config,
-        &highlighter,
-        &mut copies,
-        &mut warnings,
-    );
+    for doc in posts.iter_mut().chain(&mut pages) {
+        render_doc(doc, root, config, &highlighter, &mut copies, &mut warnings);
+    }
 
-    let output = config.output_dir(root);
-    prepare_output(&output)?;
-    copy_tree(&root.join(&config.static_dir), &output, &mut warnings)?;
-    copy_tree(
-        &root.join(&config.media_dir),
+    let site = site_view(root, config, &mut copies, &mut warnings)?;
+    for file in &copies {
+        private_media.remove(&file.from);
+    }
+    copy_tree(&root.join(&config.static_dir), output, &mut warnings)?;
+    copy_tree_except(
+        &normalize_path(&root.join(&config.media_dir)),
         &output.join(&config.media_dir),
         &mut warnings,
+        &private_media,
     )?;
-    write_copies(&output, &copies, &mut warnings)?;
-    install_assets(&root.join(&config.theme_dir), &output.join("assets"))?;
-
-    let env = environment(&root.join(&config.theme_dir));
-    let site = site_view(root, &config, &mut copies, &mut warnings)?;
-    write_copies(&output, &copies, &mut warnings)?;
+    write_copies(output, &copies, &mut warnings)?;
+    install_assets(
+        &root.join(&config.theme_dir),
+        &output.join("assets"),
+        config.builtin_theme,
+    )?;
+    let env = environment(&root.join(&config.theme_dir), config.builtin_theme);
     let cards = posts
         .iter()
-        .map(|post| card(&config, post))
+        .map(|post| card(config, post))
         .collect::<Vec<_>>();
-    write_indexes(&env, &output, &site, &pages, &cards, &config)?;
-    write_posts(&env, &output, &site, &pages, &posts, &config)?;
-    write_pages(&env, &output, &site, &pages, &config)?;
-    write_taxonomy(&env, &output, &site, &pages, &cards, &config)?;
-    write_archive(&env, &output, &site, &pages, &cards, &config)?;
-    write_feed(&output, &config, &posts)?;
-    write_sitemap(&output, &config, &posts, &pages, &cards)?;
+    write_indexes(&env, output, &site, &pages, &cards, config)?;
+    write_posts(&env, output, &site, &pages, &posts, config)?;
+    write_pages(&env, output, &site, &pages, config)?;
+    write_mweb_redirects(output, config, &posts)?;
+    write_taxonomy(&env, output, &site, &pages, &cards, config)?;
+    write_archive(&env, output, &site, &pages, &cards, config)?;
+    write_feed(output, config, &posts)?;
+    write_sitemap(output, config, &posts, &pages, &cards)?;
     fs::write(output.join(".nojekyll"), "")?;
     if !config.cname.is_empty() {
         fs::write(output.join("CNAME"), format!("{}\n", config.cname))?;
@@ -105,14 +147,12 @@ pub fn build_site(root: &Path, include_drafts: bool) -> Result<BuildReport> {
         "notfound.html",
         &SimplePage {
             shell: shell(
-                &config,
+                config,
                 &site,
                 &pages,
                 "404",
                 "找不到这一页",
                 "页面不存在",
-                "website",
-                "",
                 &absolute_url(&config.origin, &config.base_url),
             ),
         },
@@ -124,47 +164,46 @@ pub fn build_site(root: &Path, include_drafts: bool) -> Result<BuildReport> {
     Ok(BuildReport {
         posts: posts.len(),
         pages: pages.len(),
-        output,
+        output: output.to_owned(),
         warnings,
     })
 }
 
-fn render_docs(
-    docs: &mut [Document],
+fn render_doc(
+    doc: &mut Document,
     root: &Path,
     config: &Config,
     highlighter: &Highlighter,
     copies: &mut Vec<CopiedFile>,
     warnings: &mut Vec<String>,
 ) {
-    for doc in docs.iter_mut() {
-        let rendered = render_markdown(&doc.body, highlighter);
-        let mut session = MediaSession {
-            root,
-            source_dir: &doc.source_dir,
-            slug: &doc.slug,
-            base_url: &config.base_url,
-            media_dir: &config.media_dir,
-            static_dir: &config.static_dir,
-            warnings,
-            copies,
-        };
-        let mut cover = String::new();
-        if !doc.cover_raw.is_empty() && !is_video_src(&doc.cover_raw) {
-            let resolved = session.resolve(&doc.cover_raw);
-            if usable_cover(&resolved, &config.base_url) {
-                cover = resolved;
-            }
+    let rendered = render_markdown(&doc.body, highlighter);
+    let mut session = MediaSession {
+        root,
+        source_dir: &doc.source_dir,
+        slug: &doc.slug,
+        base_url: &config.base_url,
+        preview_prefix: None,
+        media_dir: &config.media_dir,
+        static_dir: &config.static_dir,
+        warnings,
+        copies,
+    };
+    let mut cover = String::new();
+    if !doc.cover_raw.is_empty() && !is_video_src(&doc.cover_raw) {
+        let resolved = session.resolve(&doc.cover_raw);
+        if usable_cover(&resolved, &config.base_url) {
+            cover = resolved;
         }
-        doc.html = session.rewrite_html(&rendered);
-        if cover.is_empty() {
-            let discovered = first_image(&doc.html);
-            if usable_cover(&discovered, &config.base_url) {
-                cover = discovered;
-            }
-        }
-        doc.cover_url = cover;
     }
+    doc.html = session.rewrite_html(&rendered);
+    if cover.is_empty() {
+        let discovered = first_image(&doc.html);
+        if usable_cover(&discovered, &config.base_url) {
+            cover = discovered;
+        }
+    }
+    doc.cover_url = cover;
 }
 
 fn usable_cover(url: &str, base: &str) -> bool {
@@ -187,6 +226,7 @@ fn site_view(
             source_dir: root,
             slug: "avatar",
             base_url: &config.base_url,
+            preview_prefix: None,
             media_dir: &config.media_dir,
             static_dir: &config.static_dir,
             warnings,
@@ -254,8 +294,6 @@ fn write_indexes(
                     "home",
                     "",
                     &description_of(&config.subtitle, &config.title),
-                    "website",
-                    "",
                     &canonical,
                 ),
                 posts: slice.to_vec(),
@@ -304,10 +342,9 @@ fn write_posts(
                     "post",
                     &post.title,
                     &description_of(&post.summary, &post.title),
-                    "article",
-                    &og_image,
                     &absolute_url(&config.origin, &post_href(config, &post.slug)),
-                ),
+                )
+                .article(og_image),
                 post: PostBody {
                     card,
                     html: post.html.clone(),
@@ -340,8 +377,6 @@ fn write_pages(
                     &page.slug,
                     &page.title,
                     &description_of(&page.summary, &page.title),
-                    "website",
-                    "",
                     &absolute_url(&config.origin, &page_public_href(config, &page.slug)),
                 ),
                 post: PostBody {
@@ -353,6 +388,44 @@ fn write_pages(
             },
             &output.join(&page.slug).join("index.html"),
         )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn mweb_redirect_name(post: &Document) -> Option<&str> {
+    // The source is editable YAML. Accept only MWeb's flat numeric filenames.
+    let name = post.source.as_deref()?;
+    let id = name.strip_suffix(".html")?;
+    (!post.draft && !id.is_empty() && name.len() <= 255 && id.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(name)
+}
+
+fn write_mweb_redirects(output: &Path, config: &Config, posts: &[Document]) -> Result<()> {
+    for post in posts {
+        let Some(name) = mweb_redirect_name(post) else {
+            continue;
+        };
+        let path = output.join(name);
+        if path.try_exists()? {
+            continue; // A file in static/ or an explicit page always takes precedence.
+        }
+        let url = post_href(config, &post.slug);
+        let canonical = escape_html(&absolute_url(&config.origin, &url));
+        let target = escape_html(&url);
+        let title = escape_html(&post.title);
+        let language = escape_html(&config.language);
+        let html = format!(
+            r#"<!doctype html>
+<html lang="{language}"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<link rel="canonical" href="{canonical}">
+<meta http-equiv="refresh" content="0; url={target}">
+</head><body><p>文章已迁移，请前往 <a href="{target}">{title}</a>。</p></body></html>
+"#
+        );
+        fs::write(&path, html).with_context(|| format!("无法生成旧文章链接 {name}"))?;
     }
     Ok(())
 }
@@ -373,18 +446,12 @@ fn write_taxonomy(
         site,
         pages,
         config,
-        "categories",
-        "分类",
+        ("categories", "分类"),
         &categories,
     )?;
-    write_term_index(env, output, site, pages, config, "tags", "标签", &tags)?;
+    write_term_index(env, output, site, pages, config, ("tags", "标签"), &tags)?;
     for term in categories.iter().chain(&tags) {
         let prefix = if term.kind == "category" {
-            "categories"
-        } else {
-            "tags"
-        };
-        let current = if term.kind == "category" {
             "categories"
         } else {
             "tags"
@@ -397,11 +464,9 @@ fn write_taxonomy(
                     config,
                     site,
                     pages,
-                    current,
+                    prefix,
                     &term.name,
                     &format!("{} · {}", term.name, config.title),
-                    "website",
-                    "",
                     &absolute_url(
                         &config.origin,
                         &config.rooted(&format!("{prefix}/{}/", encode_segment(&term.slug))),
@@ -423,8 +488,7 @@ fn write_term_index(
     site: &SiteView,
     pages: &[Document],
     config: &Config,
-    folder: &str,
-    heading: &str,
+    (folder, heading): (&str, &str),
     terms: &[TermGroup],
 ) -> Result<()> {
     render_template(
@@ -438,8 +502,6 @@ fn write_term_index(
                 folder,
                 heading,
                 &format!("{heading} · {}", config.title),
-                "website",
-                "",
                 &absolute_url(&config.origin, &config.rooted(&format!("{folder}/"))),
             ),
             heading: heading.to_string(),
@@ -490,8 +552,6 @@ fn write_archive(
                 "archives",
                 "归档",
                 &format!("归档 · {}", config.title),
-                "website",
-                "",
                 &absolute_url(&config.origin, &config.rooted("archives/")),
             ),
             total: cards.len(),
@@ -672,6 +732,7 @@ fn card(config: &Config, doc: &Document) -> PostCard {
         },
         summary: doc.summary.clone(),
         reading_minutes: doc.reading_minutes,
+        draft: doc.draft,
         tags: doc
             .tags
             .iter()
@@ -695,11 +756,11 @@ fn neighbor(doc: &Document, config: &Config) -> Neighbor {
     }
 }
 
-fn post_href(config: &Config, slug: &str) -> String {
+pub(crate) fn post_href(config: &Config, slug: &str) -> String {
     config.rooted(&format!("posts/{}/", encode_segment(slug)))
 }
 
-fn page_public_href(config: &Config, slug: &str) -> String {
+pub(crate) fn page_public_href(config: &Config, slug: &str) -> String {
     config.rooted(&format!("{}/", encode_segment(slug)))
 }
 
@@ -745,7 +806,7 @@ fn github_url(value: &str) -> String {
     format!("https://github.com/{value}")
 }
 
-fn guard_page_slugs(pages: &mut [Document], warnings: &mut Vec<String>) {
+pub(crate) fn guard_page_slugs(pages: &mut [Document], warnings: &mut Vec<String>) {
     const RESERVED: &[&str] = &[
         "posts",
         "post",
@@ -760,58 +821,144 @@ fn guard_page_slugs(pages: &mut [Document], warnings: &mut Vec<String>) {
         "index",
         "404",
     ];
-    let mut seen = std::collections::BTreeSet::new();
-    for page in pages.iter_mut() {
-        let mut slug = page.slug.clone();
-        if RESERVED.contains(&slug.as_str()) {
-            let renamed = format!("{slug}-page");
-            warnings.push(format!(
-                "页面《{}》的地址 {slug} 与站点路径冲突，已改为 {renamed}",
-                page.title
-            ));
-            slug = renamed;
-        }
-        if seen.contains(&slug) {
-            let mut index = 2;
-            while seen.contains(&format!("{slug}-{index}")) {
-                index += 1;
+    let mut seen = BTreeSet::new();
+    // Reserve public URLs before assigning draft-only routes so previewing
+    // with drafts cannot redirect published links. Preserve navigation order.
+    for draft in [false, true] {
+        for page in pages.iter_mut().filter(|page| page.draft == draft) {
+            let reserved = RESERVED.contains(&page.slug.as_str());
+            let mut slug = if reserved {
+                format!("{}-page", page.slug)
+            } else {
+                page.slug.clone()
+            };
+            if seen.contains(&slug) {
+                let mut index = 2;
+                while seen.contains(&format!("{slug}-{index}")) {
+                    index += 1;
+                }
+                slug = format!("{slug}-{index}");
             }
-            slug = format!("{slug}-{index}");
+            if reserved {
+                warnings.push(format!(
+                    "页面《{}》的地址 {} 与站点路径冲突，已改为 {slug}",
+                    page.title, page.slug
+                ));
+            }
+            seen.insert(slug.clone());
+            page.slug = slug;
         }
-        seen.insert(slug.clone());
-        page.slug = slug;
     }
 }
 
-fn prepare_output(dir: &Path) -> Result<()> {
-    if dir.exists() {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            if name == ".git" || name == ".gitignore" {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                fs::remove_dir_all(path)?;
-            } else {
-                fs::remove_file(path)?;
+fn checked_directory(root: &Path, raw: &str) -> Result<PathBuf> {
+    let mut path = root.to_owned();
+    for component in Path::new(raw).components() {
+        match component {
+            Component::Normal(name) if !name.eq_ignore_ascii_case(".git") => path.push(name),
+            Component::CurDir => continue,
+            _ => bail!("请使用博客内的相对目录：{raw}"),
+        }
+        if path.is_symlink() {
+            bail!("目录不能经过符号链接：{}", path.display());
+        }
+    }
+    if path == root {
+        bail!("不能使用博客根目录：{raw}");
+    }
+    Ok(path)
+}
+
+pub(crate) fn source_dirs(root: &Path, config: &Config) -> Result<Vec<PathBuf>> {
+    [
+        &config.posts_dir,
+        &config.pages_dir,
+        &config.media_dir,
+        &config.static_dir,
+        &config.theme_dir,
+    ]
+    .into_iter()
+    .map(|name| checked_directory(root, name))
+    .collect()
+}
+
+fn checked_output(root: &Path, config: &Config) -> Result<PathBuf> {
+    checked_directory(root, &config.output)?;
+    let output = config.output_dir(root);
+    for source in source_dirs(root, config)? {
+        if output.starts_with(&source) || source.starts_with(&output) {
+            bail!("生成目录与源文件目录重叠：{}", source.display());
+        }
+    }
+    if output.exists() {
+        let generated = ["index.html", "atom.xml", ".nojekyll"]
+            .iter()
+            .all(|file| output.join(file).is_file());
+        if !generated {
+            for entry in fs::read_dir(&output)? {
+                let name = entry?.file_name();
+                if name != ".git" && name != ".gitignore" && name != ".DS_Store" {
+                    bail!(
+                        "{} 里已有其他文件。请将 build.output 设为独立的空目录。",
+                        output.display()
+                    );
+                }
             }
         }
-    } else {
-        fs::create_dir_all(dir)?;
+    }
+    Ok(output)
+}
+
+fn install_output(staging: tempfile::TempDir, output: &Path) -> Result<()> {
+    let site = staging.path().join("site");
+    if !output.exists() {
+        return Ok(fs::rename(site, output)?);
+    }
+    let previous = staging.path().join("previous");
+    fs::create_dir(&previous)?;
+    // Never move the Git repository. Keep the previous generation until
+    // every staged entry has been installed, including on filesystems that
+    // cannot atomically replace a non-empty directory.
+    let mut moves = Vec::new();
+    let install = (|| -> Result<()> {
+        for (from, to) in [(output, previous.as_path()), (site.as_path(), output)] {
+            let entries = fs::read_dir(from)?.collect::<Result<Vec<_>, _>>()?;
+            for entry in entries {
+                let name = entry.file_name();
+                if name == ".git" || name == ".gitignore" {
+                    continue;
+                }
+                let old = entry.path();
+                let new = to.join(name);
+                fs::rename(&old, &new)?;
+                moves.push((old, new));
+            }
+        }
+        Ok(())
+    })();
+    if let Err(err) = install {
+        for (old, new) in moves.into_iter().rev() {
+            if fs::rename(&new, &old).is_err() {
+                let backup = staging.keep();
+                bail!("无法还原生成目录，请检查备份 {}：{err}", backup.display());
+            }
+        }
+        return Err(err).context("无法更新生成目录，已保留上次的站点");
     }
     Ok(())
 }
 
 fn write_copies(output: &Path, copies: &[CopiedFile], warnings: &mut Vec<String>) -> Result<()> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for item in copies {
         let key = item.to_rel.to_string_lossy().to_string();
         if !seen.insert(key) || !item.from.is_file() {
             continue;
         }
-        copy_file(&item.from, &output.join(&item.to_rel), warnings)?;
+        let dest = output.join(&item.to_rel);
+        if !dest.exists() {
+            copy_file(&item.from, &dest, warnings)?;
+        }
     }
     Ok(())
 }
@@ -842,8 +989,6 @@ fn shell(
     current: &str,
     page_title: &str,
     description: &str,
-    og_type: &str,
-    og_image: &str,
     canonical: &str,
 ) -> Shell {
     let mut nav = vec![
@@ -854,6 +999,7 @@ fn shell(
             config.rooted("categories/"),
             current == "categories",
         ),
+        nav_item("标签", config.rooted("tags/"), current == "tags"),
     ];
     for page in pages {
         if page.nav {
@@ -870,8 +1016,16 @@ fn shell(
         page_title: page_title.to_string(),
         description: description.to_string(),
         canonical: canonical.to_string(),
-        og_type: og_type.to_string(),
-        og_image: og_image.to_string(),
+        og_type: "website".to_owned(),
+        og_image: String::new(),
+    }
+}
+
+impl Shell {
+    fn article(mut self, image: String) -> Self {
+        self.og_type = "article".to_owned();
+        self.og_image = image;
+        self
     }
 }
 
@@ -933,6 +1087,7 @@ struct PostCard {
     category_url: String,
     summary: String,
     reading_minutes: u32,
+    draft: bool,
     tags: Vec<TagLink>,
     cover: String,
 }

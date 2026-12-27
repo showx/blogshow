@@ -1,761 +1,391 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>blogshow</title>
-  <style>
-    :root {
-      --ink: #1f1a17;
-      --muted: #6f655c;
-      --line: #e6dfd6;
-      --paper: #fffdf9;
-      --bg: #f3efe8;
-      --side: #221e1b;
-      --side-ink: #f6f1ea;
-      --side-muted: #b7ab9f;
-      --accent: #b42318;
-      --accent-soft: #f8ebe3;
-      --ok: #2f6b4f;
-      color-scheme: light;
-    }
-    * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; }
-    body {
-      font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
-      color: var(--ink);
-      background: var(--bg);
-    }
-    button, input, textarea { font: inherit; color: inherit; }
-    button { cursor: pointer; }
-    .hidden { display: none !important; }
-
-    #welcome {
-      min-height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 32px;
-      background:
-        radial-gradient(900px 420px at 50% -10%, rgba(180, 35, 24, 0.12), transparent 60%),
-        var(--bg);
-    }
-    .welcome-card {
-      width: min(560px, 100%);
-      background: var(--paper);
-      border: 1px solid var(--line);
-      border-radius: 20px;
-      padding: 36px;
-      box-shadow: 0 24px 60px rgba(60, 36, 20, 0.08);
-    }
-    .mark {
-      width: 42px; height: 42px; border-radius: 12px;
-      background: var(--accent); color: white;
-      display: grid; place-items: center;
-      font-family: Georgia, "Songti SC", serif;
-      font-weight: 700;
-    }
-    h1 { font-family: "Songti SC", Georgia, serif; font-weight: 650; letter-spacing: -0.03em; margin: 16px 0 8px; }
-    .lede { color: var(--muted); margin: 0 0 24px; line-height: 1.6; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; }
-    .btn {
-      border: 1px solid var(--line);
-      background: white;
-      border-radius: 999px;
-      padding: 8px 14px;
-    }
-    .btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
-    .btn.ghost { background: transparent; color: var(--side-ink); border-color: transparent; }
-    .btn:disabled { opacity: 0.5; cursor: default; }
-    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-    .field span { font-size: 13px; color: var(--muted); }
-    .field input, .field textarea {
-      border: 1px solid var(--line);
-      background: white;
-      border-radius: 10px;
-      padding: 10px 12px;
-    }
-    .error { color: var(--accent); min-height: 1.2em; font-size: 14px; }
-
-    #app { height: 100%; display: flex; flex-direction: column; }
-    header.appbar {
-      height: 56px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 0 14px;
-      background: var(--side);
-      color: var(--side-ink);
-    }
-    .brand { font-family: "Songti SC", Georgia, serif; font-size: 20px; margin-right: 8px; }
-    .appbar .spacer { flex: 1; }
-    .status { color: var(--side-muted); font-size: 13px; }
-    .workspace { flex: 1; display: grid; grid-template-columns: 260px 1fr 1fr; min-height: 0; }
-    aside {
-      background: #1a1715;
-      color: var(--side-ink);
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      border-right: 1px solid #000;
-    }
-    .side-head, .side-foot { padding: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .side-head { justify-content: space-between; color: var(--side-muted); font-size: 13px; }
-    .list { overflow: auto; flex: 1; padding: 0 8px 12px; }
-    .group-label { color: var(--side-muted); font-size: 12px; padding: 10px 8px 4px; }
-    .item {
-      width: 100%;
-      text-align: left;
-      border: 0;
-      background: transparent;
-      color: var(--side-ink);
-      border-radius: 10px;
-      padding: 8px 10px;
-      margin-bottom: 2px;
-    }
-    .item small { display: block; color: var(--side-muted); font-size: 12px; }
-    .item.active { background: #342c28; }
-    .item .draft { color: #e7b8a4; }
-    .editor, .preview {
-      min-width: 0;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      background: var(--paper);
-    }
-    .preview { border-left: 1px solid var(--line); background: var(--bg); }
-    .meta {
-      display: grid;
-      grid-template-columns: 1.4fr 0.8fr 0.8fr auto;
-      gap: 8px;
-      padding: 12px 14px 0;
-    }
-    .meta input[type="text"], .meta input[type="date"] {
-      width: 100%;
-      border: 0;
-      border-bottom: 1px solid var(--line);
-      background: transparent;
-      padding: 6px 0;
-    }
-    #title { font-family: "Songti SC", Georgia, serif; font-size: 28px; border: 0; }
-    .checks { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-    .tools { display: flex; gap: 8px; padding: 8px 14px; }
-    textarea#body {
-      flex: 1;
-      width: 100%;
-      border: 0;
-      resize: none;
-      padding: 8px 16px 24px;
-      outline: none;
-      background: transparent;
-      line-height: 1.75;
-      font-size: 16.5px;
-    }
-    .preview-bar { padding: 10px 14px; color: var(--muted); font-size: 13px; }
-    iframe { flex: 1; width: 100%; border: 0; background: white; }
-    .settings {
-      position: fixed;
-      inset: 56px 0 0 260px;
-      background: rgba(243, 239, 232, 0.96);
-      padding: 28px;
-      overflow: auto;
-    }
-    .settings form { width: min(640px, 100%); }
-    .toast {
-      position: fixed;
-      right: 16px;
-      bottom: 16px;
-      background: var(--side);
-      color: white;
-      padding: 12px 14px;
-      border-radius: 12px;
-      max-width: 360px;
-      box-shadow: 0 12px 30px rgba(0,0,0,.2);
-    }
-    .modal {
-      position: fixed;
-      inset: 0;
-      z-index: 30;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      background: rgba(30, 22, 16, 0.35);
-    }
-    .modal .welcome-card { width: min(440px, 100%); }
-    @media (max-width: 760px) {
-      .workspace { grid-template-columns: 220px 1fr; }
-      .preview { display: none; }
-      .preview.show { display: flex; position: fixed; inset: 56px 0 0 0; z-index: 5; }
-      .meta { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="/gui.css">
+  <link rel="stylesheet" href="/gui_find.css">
+  <link rel="stylesheet" href="/gui_assets.css">
+  <link rel="stylesheet" href="/gui_viewer.css">
+  <link rel="stylesheet" href="/gui_review.css">
+  <link rel="stylesheet" href="/gui_links.css">
+  <link rel="stylesheet" href="/gui_batch.css">
+  <link rel="stylesheet" href="/gui_switcher.css">
+  <script defer src="/gui_search.js"></script>
+  <script defer src="/gui_navigation.js"></script>
+  <script defer src="/gui.js"></script>
+  <script defer src="/gui_find.js"></script>
+  <script defer src="/gui_typing.js"></script>
+  <script defer src="/gui_assets.js"></script>
+  <script defer src="/gui_viewer.js"></script>
+  <script defer src="/gui_diff.js"></script>
+  <script defer src="/gui_review.js"></script>
+  <script defer src="/gui_links.js"></script>
+  <script defer src="/gui_batch.js"></script>
+  <script defer src="/gui_switcher.js"></script>
+  <script defer src="/gui_changes.js"></script>
 </head>
 <body>
-  <section id="welcome">
-    <div class="welcome-card">
-      <div class="mark">B</div>
-      <h1>写完就发布到 GitHub</h1>
-      <p class="lede">在这里写 Markdown，插入图片和视频，预览效果，然后把站点推到你自己的 GitHub Pages。</p>
-      <div id="welcome-actions" class="row">
-        <button class="btn primary" id="create-start" type="button">新建博客</button>
-        <button class="btn" id="open-blog" type="button">打开已有博客</button>
-        <button class="btn" id="import-start" type="button">下载线上文章</button>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="book" viewBox="0 0 32 32">
+      <path fill="#4257ca" d="M2 6q8 0 13 4v18Q10 24 2 24zm28 0q-8 0-13 4v18q5-4 13-4z"/>
+      <path fill="#879afa" d="M7 2q6 0 9 5 3-5 9-5v2q-5 1-9 4-4-3-9-4z"/>
+    </symbol>
+  </svg>
+
+  <section id="welcome" hidden>
+    <div class="cover">
+      <div class="brand"><svg><use href="#book"/></svg>blogshow</div>
+    </div>
+    <div class="start">
+      <div>
+        <h1>打开博客</h1>
+        <button id="resume" hidden><i data-icon="history"></i><span><b id="resume-title"></b><small id="resume-path"></small></span><i data-icon="right"></i></button>
+        <button id="open-blog"><i data-icon="folder"></i><span><b>打开本地博客</b><small>选择包含 blogshow.toml 的文件夹</small></span><i data-icon="right"></i></button>
+        <button id="create-start"><i data-icon="write"></i><span><b>新建博客</b><small>从一个空文件夹开始写作</small></span><i data-icon="right"></i></button>
+        <button id="import-start"><i data-icon="download"></i><span><b>从 MWeb 导入</b><small>将线上文章、图片和视频下载到本地</small></span><i data-icon="right"></i></button>
+        <p class="error" id="welcome-error" role="alert"></p>
       </div>
-      <form id="import-form" class="hidden">
-        <label class="field"><span>已经发布的站点地址</span><input id="import-url" placeholder="https://yourname.github.io"></label>
-        <p class="lede">把网站上已经生成的文章和图片下载回来，转成 Markdown，就可以接着写。下载过的会跳过。发布不会强制覆盖线上原来的页面。</p>
-        <div class="row">
-          <button class="btn primary" type="submit">选择文件夹并下载</button>
-          <button class="btn" id="import-cancel" type="button">返回</button>
-        </div>
-      </form>
-      <form id="create-form" class="hidden">
-        <label class="field"><span>博客标题</span><input id="new-title" value="我的博客"></label>
-        <label class="field"><span>一句话介绍</span><input id="new-subtitle" value="用 Markdown 写，发布到 GitHub Pages"></label>
-        <label class="field"><span>作者</span><input id="new-author" placeholder="你的名字"></label>
-        <label class="field"><span>站点地址</span><input id="new-url" placeholder="https://yourname.github.io"></label>
-        <div class="row">
-          <button class="btn primary" type="submit">选择文件夹并创建</button>
-          <button class="btn" id="create-cancel" type="button">返回</button>
-        </div>
-      </form>
-      <p class="error" id="welcome-error"></p>
     </div>
   </section>
 
-  <div id="app" class="hidden">
-    <header class="appbar">
-      <div class="brand">blogshow</div>
-      <div class="status" id="site-name"></div>
-      <div class="spacer"></div>
-      <div class="status" id="save-state">已保存</div>
-      <button class="btn ghost" id="preview-site" type="button">预览网站</button>
-      <button class="btn primary" id="publish" type="button">发布到 GitHub</button>
+  <div id="app" data-mode="split" hidden>
+    <button id="shade" aria-label="收起文库"></button>
+    <aside id="sidebar" aria-label="文库">
+      <div class="site">
+        <button id="switch-blog" title="切换博客"><svg class="logo"><use href="#book"/></svg><b id="site-name"></b><i data-icon="down"></i></button>
+        <button id="new-post" class="icon-btn primary" title="新建文章 (⌘N)" data-icon="write"></button>
+      </div>
+      <label class="search">
+        <i data-icon="search"></i><input type="search" id="search" maxlength="250" placeholder="搜索标题与正文" title="搜索标题、正文、日期、分类、标签和摘要，空格分隔多个关键词" aria-label="搜索文库" autocomplete="off" aria-controls="library">
+        <kbd>⌘K</kbd>
+      </label>
+      <nav class="filters" aria-label="筛选文库">
+        <button data-filter="posts"><i data-icon="files"></i>全部文章<small id="posts-count"></small></button>
+        <button data-filter="drafts"><i data-icon="draft"></i>草稿箱<small id="drafts-count"></small></button>
+        <button data-filter="pages"><i data-icon="page"></i>独立页面<small id="pages-count"></small></button>
+        <div class="quick-access">
+          <button data-filter="starred" title="查看星标文稿"><i data-icon="star"></i>星标<small id="starred-count"></small></button>
+          <button id="quick-open" title="快速打开星标、最近访问和其他文稿 (⌘P)">快速打开<kbd>⌘P</kbd></button>
+        </div>
+      </nav>
+      <div class="list-head">
+        <span id="list-title" role="status"></span>
+        <div class="grow"></div>
+        <button id="filter-library" class="icon-btn" data-icon="filter" aria-controls="refinements" aria-expanded="false" title="按分类和标签筛选"></button>
+        <button id="sort" class="icon-btn" data-icon="sort" title="切换为日期升序"></button>
+        <button id="open-batch" title="批量整理文章分类和标签">整理</button>
+        <button id="new-page" title="新建独立页面 (⌘⇧N)"><i data-icon="plus"></i>页面</button>
+      </div>
+      <div id="refinements" hidden>
+        <select id="filter-category" aria-label="筛选分类"></select>
+        <select id="filter-tag" aria-label="筛选标签"></select>
+        <button id="clear-filters" data-icon="close" title="清除筛选"></button>
+      </div>
+      <div id="library" aria-label="文稿列表"></div>
+      <div class="side-foot">
+        <button id="open-settings"><i data-icon="settings"></i>站点设置</button>
+        <button id="refresh-library" data-icon="refresh" class="icon-btn" title="刷新文库 (⌘R)"></button>
+        <button id="open-trash" data-icon="trash" class="icon-btn" title="回收站"></button>
+        <button id="import-site" data-icon="download" class="icon-btn" title="从 MWeb 导入"></button>
+        <button id="shortcuts" data-icon="keyboard" class="icon-btn" title="快捷键"></button>
+      </div>
+    </aside>
+
+    <main>
+      <header class="bar">
+        <div class="bar-start">
+          <button id="toggle-side" class="icon-btn" data-icon="sidebar" title="切换文库 (⌘\)"></button>
+          <div class="travel" role="group" aria-label="文稿导航">
+            <button id="go-back" data-icon="right" title="后退 (⌘[)" disabled></button>
+            <button id="go-forward" data-icon="right" title="前进 (⌘])" disabled></button>
+          </div>
+          <div class="divider"></div>
+          <button id="save" title="保存 (⌘S)"><i data-icon="check"></i><span id="save-state" role="status">已保存</span></button>
+          <button id="open-history" class="btn" title="版本历史 (⌘⇧H)"><i data-icon="history"></i><span>历史</span></button>
+        </div>
+        <div class="modes" role="group" aria-label="视图">
+          <button data-mode="edit" title="编辑 (⌘1)"><i data-icon="pen"></i><span>编辑</span></button>
+          <button data-mode="split" title="分栏 (⌘2)"><i data-icon="split"></i><span>分栏</span></button>
+          <button data-mode="read" title="预览 (⌘3)"><i data-icon="eye"></i><span>预览</span></button>
+        </div>
+        <div class="bar-end">
+          <button id="preview-site" class="btn" title="在浏览器中预览网站，包含草稿"><i data-icon="external"></i><span>预览网站</span></button>
+          <button id="check-site" class="btn" title="发布前检查"><i data-icon="checklist"></i><span>检查</span></button>
+          <button id="publish" class="btn primary" title="发布到 GitHub Pages"><i data-icon="cloud"></i><span>发布</span></button>
+        </div>
+      </header>
+
+      <div id="external" hidden>
+        <i data-icon="alert"></i>
+        <span class="grow" id="external-message" role="status"></span>
+        <button id="external-compare">查看差异</button>
+        <button id="external-copy">另存为草稿</button>
+        <button id="external-reload">载入新版</button>
+      </div>
+
+      <div id="workspace" hidden>
+        <section class="editor" aria-label="Markdown 编辑器">
+          <div class="toolbar" id="tools" role="toolbar" aria-label="Markdown 格式">
+            <button data-format="heading" data-icon="heading" title="二级标题"></button>
+            <button data-format="bold" data-icon="bold" title="粗体 (⌘B)"></button>
+            <button data-format="italic" data-icon="italic" title="斜体 (⌘I)"></button>
+            <div class="divider"></div>
+            <button data-format="quote" data-icon="quote" title="引用"></button>
+            <button data-format="list" data-icon="list" title="无序列表"></button>
+            <button data-format="code" data-icon="code" title="行内代码或代码块"></button>
+            <div class="divider"></div>
+            <button data-format="link" data-icon="link" title="插入站内链接或网址 (⌘⇧K)"></button>
+            <button id="insert-image" data-icon="image" title="插入图片"></button>
+            <button id="insert-video" data-icon="video" title="插入视频"></button>
+            <button id="open-assets" data-icon="album" title="媒体库 (⌘⇧M)"></button>
+            <div class="grow"></div>
+            <button id="find-doc" data-icon="search" title="查找与替换 (⌘F)"></button>
+            <button id="properties" data-icon="sliders" title="文稿属性与删除"></button>
+          </div>
+          <div class="paper">
+            <input id="title" aria-label="文稿标题" placeholder="无标题" autocomplete="off">
+            <div class="byline">
+              <button id="metadata" title="编辑日期、分类、标签和摘要">
+                <i data-icon="calendar"></i><span id="date-text"></span>
+                <span id="category-text"></span><span id="tags-text"></span>
+              </button>
+              <label class="draft-flag" title="草稿只在本地预览，不参与发布"><input type="checkbox" id="draft">草稿</label>
+            </div>
+            <div id="writing">
+              <pre id="highlight" aria-hidden="true"></pre>
+              <textarea id="body" spellcheck="false" aria-label="Markdown 正文" placeholder="写下第一段文字…"></textarea>
+            </div>
+          </div>
+        </section>
+        <div id="splitter" role="separator" aria-label="编辑区宽度" aria-orientation="vertical" tabindex="0"
+             title="拖动调整分栏宽度，双击恢复等宽"></div>
+        <section class="preview" id="preview-pane" aria-label="预览">
+          <div class="toolbar">
+            <i data-icon="book"></i><span id="preview-label">实时预览</span>
+            <small id="source-hint"></small>
+            <button id="warnings" title="预览提示" hidden><i data-icon="alert"></i><span></span></button>
+            <div class="grow"></div>
+            <button id="sync" data-icon="sync" aria-pressed="true" title="同步滚动"></button>
+            <button id="phone" data-icon="mobile" aria-pressed="false" title="手机宽度"></button>
+            <button id="preview-doc" data-icon="external" title="在浏览器中预览当前文稿 (⌘⇧P)"></button>
+          </div>
+          <iframe id="preview" title="正文预览" sandbox="allow-same-origin"></iframe>
+        </section>
+      </div>
+      <div id="empty" hidden>
+        <i data-icon="write"></i><h2>还没有文稿</h2>
+        <button class="btn primary" id="empty-create"><i data-icon="plus"></i>新建文章</button>
+      </div>
+      <footer id="status">
+        <button id="outline-button" aria-controls="outline" aria-expanded="false" title="文稿大纲 (⌘⇧O)"><i data-icon="outline"></i>大纲</button>
+        <div class="divider"></div>
+        <button id="star-doc" data-icon="star" aria-pressed="false" title="星标文稿 (⌘D)"></button>
+        <button id="open-file" title="快速打开 (⌘P)"><span id="filename"></span><i data-icon="down"></i></button>
+        <nav id="outline" aria-label="文稿大纲" hidden></nav>
+        <div class="grow"></div>
+        <span id="stats"></span><div class="divider"></div>
+        <button id="focus" title="专注写作 (⌘⇧F)"><i data-icon="focus"></i><span>专注模式</span></button>
+      </footer>
+    </main>
+  </div>
+
+  <datalist id="categories"></datalist>
+  <dialog id="batch" aria-labelledby="batch-title">
+    <header class="review-head">
+      <h2 id="batch-title">批量整理</h2>
+      <small class="grow">文章与草稿</small>
+      <button class="icon-btn" data-cancel data-icon="close" title="关闭批量整理"></button>
     </header>
-    <div class="workspace">
-      <aside>
-        <div class="side-head">
-          <span>文库</span>
-          <span>
-            <button class="btn ghost" id="new-post" type="button">文章</button>
-            <button class="btn ghost" id="new-page" type="button">页面</button>
-          </span>
+    <div class="batch-body">
+      <section aria-label="选择文章">
+        <input id="batch-search" type="search" aria-label="在当前列表中搜索" placeholder="在当前列表中搜索" maxlength="250" autofocus>
+        <div class="batch-selection">
+          <label class="inline"><input type="checkbox" id="batch-all"><span id="batch-total"></span></label>
+          <div class="grow"></div>
+          <button id="batch-selected" aria-pressed="false">只看已选</button>
+          <button id="batch-clear">清空</button>
         </div>
-        <div class="list" id="library"></div>
-        <div class="side-foot">
-          <button class="btn ghost" id="import-site" type="button">下载线上文章</button>
-          <button class="btn ghost" id="open-settings" type="button">站点设置</button>
-          <button class="btn ghost" id="switch-blog" type="button">切换</button>
-        </div>
-      </aside>
-      <section class="editor">
-        <div class="meta">
-          <input id="title" type="text" placeholder="标题">
-          <input id="category" type="text" placeholder="分类">
-          <input id="date" type="date">
-          <label class="checks"><input id="draft" type="checkbox"> 草稿</label>
-        </div>
-        <div class="tools">
-          <button class="btn" id="insert-image" type="button">插入图片</button>
-          <button class="btn" id="insert-video" type="button">插入视频</button>
-          <input id="tags" type="text" placeholder="标签，用逗号分开" style="flex:1;border:0;border-bottom:1px solid var(--line);background:transparent">
-          <button class="btn" id="delete-doc" type="button">删除</button>
-        </div>
-        <textarea id="body" placeholder="从这里开始写。图片和视频可以用上面的按钮插入。"></textarea>
+        <div id="batch-list"></div>
       </section>
-      <section class="preview" id="preview-pane">
-        <div class="preview-bar">文章预览</div>
-        <iframe id="preview" title="预览"></iframe>
+      <section aria-label="整理分类与标签">
+        <label>分类
+          <select id="batch-category-mode">
+            <option value="keep">保持不变</option>
+            <option value="set">移至分类</option>
+            <option value="clear">清除分类</option>
+          </select>
+        </label>
+        <input id="batch-category" aria-label="目标分类" list="categories" placeholder="选择或输入分类名称" hidden>
+        <label>添加标签
+          <input id="batch-add" placeholder="多个标签用逗号隔开" autocomplete="off">
+        </label>
+        <div id="batch-remove-group">
+          <p>移除标签</p>
+          <div id="batch-remove"></div>
+        </div>
+        <p class="hint">修改前会为每篇文章保存历史版本。正文和草稿状态保持不变。</p>
+        <p class="error" role="alert"></p>
       </section>
     </div>
-    <section class="settings hidden" id="settings">
-      <form id="settings-form">
-        <h1>站点设置</h1>
-        <p class="lede">这些会写进博客目录里的 blogshow.toml。发布时用下面的仓库地址。</p>
-        <label class="field"><span>标题</span><input name="title"></label>
-        <label class="field"><span>副标题</span><input name="subtitle"></label>
-        <label class="field"><span>作者</span><input name="author"></label>
-        <label class="field"><span>站点地址</span><input name="url" placeholder="https://yourname.github.io"></label>
-        <label class="field"><span>GitHub 用户名或主页</span><input name="github"></label>
-        <label class="field"><span>Pages 仓库</span><input name="repository" placeholder="git@github.com:yourname/yourname.github.io.git"></label>
-        <label class="field"><span>分支</span><input name="branch" placeholder="main"></label>
-        <div class="row">
-          <button class="btn primary" type="submit">保存设置</button>
-          <button class="btn" id="close-settings" type="button">返回写作</button>
+    <footer class="actions">
+      <span class="grow" role="status" id="batch-count"></span>
+      <button id="batch-reload" hidden>重新载入文库</button>
+      <button data-cancel>取消</button>
+      <button id="batch-apply" class="primary" disabled>应用修改</button>
+    </footer>
+  </dialog>
+
+  <dialog id="versions" aria-labelledby="versions-title">
+    <header class="review-head">
+      <h2 id="versions-title">版本历史</h2>
+      <span class="grow" id="version-file"></span>
+      <button id="checkpoint" class="btn" title="保存当前版本 (⌘⇧S)"><i data-icon="plus"></i>保存当前版本</button>
+      <button class="icon-btn" data-cancel data-icon="close" title="关闭版本历史"></button>
+    </header>
+    <div class="version-grid">
+      <nav id="version-list" aria-label="历史记录"></nav>
+      <section class="version-content">
+        <div class="version-controls" hidden>
+          <div class="modes" role="group" aria-label="版本内容">
+            <button id="version-source" aria-pressed="true">查看原稿</button>
+            <button id="version-diff" aria-pressed="false">对比当前</button>
+          </div>
+          <small id="version-stats"></small>
         </div>
-        <p class="error" id="settings-error"></p>
-      </form>
-    </section>
-  </div>
-  <input id="file-image" type="file" accept="image/*" class="hidden">
-  <input id="file-video" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="hidden">
-  <div id="toast" class="toast hidden"></div>
-  <div id="modal" class="modal hidden">
-    <form class="welcome-card" id="modal-form">
-      <h1 id="modal-title">新建</h1>
-      <p class="lede" id="modal-text"></p>
-      <label class="field" id="modal-field"><span id="modal-label">标题</span><input id="modal-input"></label>
-      <div class="row">
-        <button class="btn primary" id="modal-ok" type="submit">确定</button>
-        <button class="btn" id="modal-cancel" type="button">取消</button>
+        <div id="version-view" tabindex="0" aria-label="版本内容"></div>
+      </section>
+    </div>
+    <p class="error" role="alert"></p>
+    <footer class="actions">
+      <small class="grow">仅保存在本机，最多保留 50 份。</small>
+      <button id="copy-version" disabled>另存为草稿</button>
+      <button id="restore-version" class="primary" disabled>恢复此版本</button>
+    </footer>
+  </dialog>
+
+  <dialog id="preflight" aria-labelledby="check-title">
+    <header class="review-head">
+      <h2 id="check-title" class="grow">发布前检查</h2>
+      <button id="close-check" class="icon-btn" data-cancel data-icon="close" title="关闭检查" autofocus></button>
+    </header>
+    <div class="review-body">
+      <p id="check-result" role="status"></p>
+      <p id="check-size"></p>
+      <div id="check-issues"></div>
+      <div id="check-target" hidden>
+        <dl><dt>站点</dt><dd id="check-url"></dd><dt>仓库</dt><dd id="check-repo"></dd><dt>分支</dt><dd id="check-branch"></dd></dl>
+        <button id="edit-target" title="修改发布设置" data-icon="settings" class="icon-btn"></button>
       </div>
+      <small id="check-media">媒体目录中未被引用的文件也可能随站点公开。</small>
+      <p class="error" role="alert"></p>
+    </div>
+    <footer class="actions">
+      <small class="grow">仅检查本地文件，不访问外部链接。</small>
+      <button id="check-again">重新检查</button>
+      <button id="check-confirm" class="primary">确认发布</button>
+    </footer>
+  </dialog>
+
+  <dialog id="trash" aria-labelledby="trash-title">
+    <form method="dialog">
+      <h2 id="trash-title">回收站</h2>
+      <p class="hint">恢复后会打开原稿。如果文件名已被占用，将保留两份。</p>
+      <div id="trash-list"></div>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button class="primary" autofocus>完成</button></div>
     </form>
-  </div>
-  <script>
-    const $ = (id) => document.getElementById(id);
-    let session = null;
-    let current = null;
-    let dirty = false;
-    let saveTimer = 0;
-    let previewTimer = 0;
-
-    async function api(path, options = {}) {
-      const response = await fetch(path, options);
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.ok === false) {
-        throw new Error(data.error || "请求失败");
-      }
-      return data;
-    }
-
-    function toast(message) {
-      const node = $("toast");
-      node.textContent = message;
-      node.classList.remove("hidden");
-      clearTimeout(toast.timer);
-      toast.timer = setTimeout(() => node.classList.add("hidden"), 4200);
-    }
-
-    function setSaveState(text) {
-      $("save-state").textContent = text;
-    }
-
-    async function boot() {
-      session = await api("/api/session");
-      if (!session.root) {
-        $("welcome").classList.remove("hidden");
-        $("app").classList.add("hidden");
-        return;
-      }
-      $("welcome").classList.add("hidden");
-      $("app").classList.remove("hidden");
-      $("site-name").textContent = session.title || "未命名博客";
-      renderLibrary();
-      if (!current && session.posts[0]) await openDoc(session.posts[0].path);
-      else if (!current && session.pages[0]) await openDoc(session.pages[0].path);
-    }
-
-    function renderLibrary() {
-      const html = [
-        section("文章", session.posts),
-        section("页面", session.pages)
-      ].join("");
-      $("library").innerHTML = html || "<p class='group-label'>还没有文章</p>";
-      $("library").querySelectorAll("[data-path]").forEach((button) => {
-        button.onclick = () => openDoc(button.dataset.path);
-      });
-    }
-
-    function section(label, items) {
-      const rows = items.map((item) => {
-        const active = current && current.path === item.path ? " active" : "";
-        const draft = item.draft ? "<span class='draft'>草稿 · </span>" : "";
-        return `<button class="item${active}" data-path="${escapeAttr(item.path)}" type="button"><strong>${escapeText(item.title)}</strong><small>${draft}${escapeText(item.date)} ${escapeText(item.category)}</small></button>`;
-      }).join("");
-      return `<div class="group-label">${label}</div>${rows}`;
-    }
-
-    function escapeText(value) {
-      return String(value || "").replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
-    }
-    function escapeAttr(value) {
-      return escapeText(value).replace(/"/g, "&quot;");
-    }
-
-    async function openDoc(path) {
-      if (current && dirty) await save();
-      const doc = await api("/api/doc?path=" + encodeURIComponent(path));
-      current = doc;
-      dirty = false;
-      $("title").value = doc.title || "";
-      $("category").value = doc.category || "";
-      $("date").value = doc.date || "";
-      $("tags").value = (doc.tags || []).join(", ");
-      $("draft").checked = !!doc.draft;
-      $("body").value = doc.body || "";
-      setSaveState("已保存");
-      renderLibrary();
-      refreshPreview();
-    }
-
-    function draftFromForm() {
-      return {
-        path: current.path,
-        title: $("title").value.trim(),
-        category: $("category").value.trim(),
-        date: $("date").value,
-        tags: $("tags").value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
-        draft: $("draft").checked,
-        summary: current.summary || "",
-        body: $("body").value,
-        is_page: current.is_page,
-        nav: current.nav !== false
-      };
-    }
-
-    function markDirty() {
-      dirty = true;
-      setSaveState("未保存");
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(save, 700);
-      clearTimeout(previewTimer);
-      previewTimer = setTimeout(refreshPreview, 280);
-    }
-
-    async function save() {
-      if (!current) return;
-      const payload = draftFromForm();
-      if (!payload.title) payload.title = "无标题";
-      setSaveState("保存中");
-      try {
-        await api("/api/doc", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        dirty = false;
-        current = { ...current, ...payload };
-        setSaveState("已保存");
-        session = await api("/api/session");
-        renderLibrary();
-      } catch (error) {
-        setSaveState("保存失败");
-        toast(error.message);
-      }
-    }
-
-    async function refreshPreview() {
-      if (!current) return;
-      const response = await fetch("/api/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path: current.path,
-          slug: current.slug,
-          body: $("body").value
-        })
-      });
-      const html = await response.text();
-      $("preview").srcdoc = html;
-    }
-
-    async function upload(file) {
-      const data = await api("/api/upload?name=" + encodeURIComponent(file.name), {
-        method: "POST",
-        body: file
-      });
-      const box = $("body");
-      const start = box.selectionStart;
-      const end = box.selectionEnd;
-      const snippet = data.markdown;
-      box.value = box.value.slice(0, start) + snippet + box.value.slice(end);
-      box.selectionStart = box.selectionEnd = start + snippet.length;
-      box.focus();
-      markDirty();
-    }
-
-    ["title", "category", "date", "tags", "draft", "body"].forEach((id) => {
-      $(id).addEventListener("input", markDirty);
-      $(id).addEventListener("change", markDirty);
-    });
-
-    document.addEventListener("keydown", (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        save();
-      }
-    });
-
-    $("insert-image").onclick = () => $("file-image").click();
-    $("insert-video").onclick = () => $("file-video").click();
-    $("file-image").onchange = async (event) => {
-      const file = event.target.files[0];
-      event.target.value = "";
-      if (file) await upload(file).catch((error) => toast(error.message));
-    };
-    $("file-video").onchange = async (event) => {
-      const file = event.target.files[0];
-      event.target.value = "";
-      if (file) await upload(file).catch((error) => toast(error.message));
-    };
-
-    function ask(options) {
-      return new Promise((resolve) => {
-        $("modal-title").textContent = options.title;
-        $("modal-label").textContent = options.label || "";
-        $("modal-field").classList.toggle("hidden", !options.label);
-        $("modal-input").value = options.value || "";
-        $("modal-text").textContent = options.text || "";
-        $("modal-text").classList.toggle("hidden", !options.text);
-        $("modal-ok").textContent = options.ok || "确定";
-        $("modal").classList.remove("hidden");
-        if (options.label) $("modal-input").focus();
-        const finish = (result) => {
-          $("modal").classList.add("hidden");
-          $("modal-form").onsubmit = null;
-          $("modal-cancel").onclick = null;
-          resolve(result);
-        };
-        $("modal-form").onsubmit = (event) => {
-          event.preventDefault();
-          finish(options.label ? $("modal-input").value.trim() : true);
-        };
-        $("modal-cancel").onclick = () => finish(options.label ? "" : false);
-      });
-    }
-
-    $("new-post").onclick = () => createDoc(false);
-    $("new-page").onclick = () => createDoc(true);
-    async function createDoc(page) {
-      const title = await ask({
-        title: page ? "新建页面" : "新建文章",
-        label: "标题",
-        value: page ? "新页面" : "新文章",
-        ok: "创建"
-      });
-      if (!title) return;
-      if (current && dirty) await save();
-      const data = await api("/api/new", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, page })
-      });
-      session = await api("/api/session");
-      await openDoc(data.path);
-    }
-
-    $("delete-doc").onclick = async () => {
-      if (!current) return;
-      const yes = await ask({
-        title: "删除这篇",
-        text: "《" + ($("title").value || "未命名") + "》会从磁盘移除。",
-        ok: "删除"
-      });
-      if (!yes) return;
-      const path = current.path;
-      current = null;
-      dirty = false;
-      await api("/api/doc?path=" + encodeURIComponent(path), { method: "DELETE" });
-      session = await api("/api/session");
-      renderLibrary();
-      const next = session.posts[0] || session.pages[0];
-      if (next) await openDoc(next.path);
-      else {
-        $("body").value = "";
-        $("preview").srcdoc = "";
-      }
-    };
-
-    $("preview-site").onclick = async () => {
-      $("preview-site").disabled = true;
-      try {
-        if (dirty) await save();
-        const data = await api("/api/preview-site", { method: "POST" });
-        toast("网站已生成，正在打开 " + data.url);
-      } catch (error) {
-        toast(error.message);
-      } finally {
-        $("preview-site").disabled = false;
-      }
-    };
-
-    $("publish").onclick = async () => {
-      $("publish").disabled = true;
-      setSaveState("发布中");
-      try {
-        if (dirty) await save();
-        const data = await api("/api/publish", { method: "POST" });
-        toast(data.message || "已发布");
-        setSaveState("已保存");
-      } catch (error) {
-        toast(error.message);
-        setSaveState("发布失败");
-      } finally {
-        $("publish").disabled = false;
-      }
-    };
-
-    $("open-settings").onclick = async () => {
-      const settings = await api("/api/settings");
-      const form = $("settings-form");
-      for (const key of ["title", "subtitle", "author", "url", "github", "repository", "branch"]) {
-        form.elements[key].value = settings[key] || "";
-      }
-      $("settings").classList.remove("hidden");
-    };
-    $("close-settings").onclick = () => $("settings").classList.add("hidden");
-    $("settings-form").onsubmit = async (event) => {
-      event.preventDefault();
-      const form = event.target;
-      const payload = {};
-      for (const key of ["title", "subtitle", "author", "url", "github", "repository", "branch"]) {
-        payload[key] = form.elements[key].value;
-      }
-      try {
-        await api("/api/settings", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        $("site-name").textContent = payload.title || "未命名博客";
-        $("settings-error").textContent = "";
-        $("settings").classList.add("hidden");
-        toast("设置已保存");
-      } catch (error) {
-        $("settings-error").textContent = error.message;
-      }
-    };
-
-    $("import-site").onclick = async () => {
-      $("import-site").disabled = true;
-      setSaveState("正在下载线上文章…");
-      try {
-        if (current && dirty) await save();
-        const data = await api("/api/import", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}"
-        });
-        toast(data.message || "已下载");
-        current = null;
-        await boot();
-      } catch (error) {
-        toast(error.message);
-        setSaveState("下载失败");
-      } finally {
-        $("import-site").disabled = false;
-      }
-    };
-
-    $("switch-blog").onclick = async () => {
-      if (current && dirty) await save();
-      current = null;
-      await api("/api/close", { method: "POST" });
-      boot().catch((error) => toast(error.message));
-    };
-
-    $("create-start").onclick = () => {
-      $("welcome-actions").classList.add("hidden");
-      $("create-form").classList.remove("hidden");
-      $("welcome-error").textContent = "";
-    };
-    $("create-cancel").onclick = () => {
-      $("create-form").classList.add("hidden");
-      $("welcome-actions").classList.remove("hidden");
-    };
-    $("create-form").onsubmit = async (event) => {
-      event.preventDefault();
-      $("welcome-error").textContent = "正在打开文件夹选择…";
-      try {
-        const picked = await api("/api/pick-folder", { method: "POST" });
-        if (!picked.path) {
-          $("welcome-error").textContent = "";
-          return;
-        }
-        await api("/api/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            path: picked.path,
-            title: $("new-title").value,
-            subtitle: $("new-subtitle").value,
-            author: $("new-author").value,
-            url: $("new-url").value
-          })
-        });
-        $("create-form").classList.add("hidden");
-        $("welcome-actions").classList.remove("hidden");
-        await boot();
-      } catch (error) {
-        $("welcome-error").textContent = error.message;
-      }
-    };
-    $("import-start").onclick = () => {
-      $("welcome-actions").classList.add("hidden");
-      $("import-form").classList.remove("hidden");
-      $("welcome-error").textContent = "";
-    };
-    $("import-cancel").onclick = () => {
-      $("import-form").classList.add("hidden");
-      $("welcome-actions").classList.remove("hidden");
-    };
-    $("import-form").onsubmit = async (event) => {
-      event.preventDefault();
-      const url = $("import-url").value.trim();
-      if (!url) {
-        $("welcome-error").textContent = "先填写已经发布的站点地址";
-        return;
-      }
-      $("welcome-error").textContent = "正在打开文件夹选择…";
-      try {
-        const picked = await api("/api/pick-folder", { method: "POST" });
-        if (!picked.path) {
-          $("welcome-error").textContent = "";
-          return;
-        }
-        $("welcome-error").textContent = "正在下载线上文章，篇数多的话要等一两分钟…";
-        try {
-          await api("/api/create", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ path: picked.path, url, title: "我的博客" })
-          });
-        } catch (error) {
-          if (!String(error.message || "").includes("已经有博客")) throw error;
-          await api("/api/open", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ path: picked.path })
-          });
-        }
-        const data = await api("/api/import", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url })
-        });
-        $("import-form").classList.add("hidden");
-        $("welcome-actions").classList.remove("hidden");
-        $("welcome-error").textContent = "";
-        await boot();
-        toast(data.message || "已下载");
-      } catch (error) {
-        $("welcome-error").textContent = error.message;
-      }
-    };
-
-    $("open-blog").onclick = async () => {
-      $("welcome-error").textContent = "正在打开文件夹选择…";
-      try {
-        const picked = await api("/api/pick-folder", { method: "POST" });
-        if (!picked.path) {
-          $("welcome-error").textContent = "";
-          return;
-        }
-        await api("/api/open", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: picked.path })
-        });
-        await boot();
-      } catch (error) {
-        $("welcome-error").textContent = error.message;
-      }
-    };
-
-    boot().catch((error) => {
-      $("welcome-error").textContent = error.message;
-    });
-  </script>
+  </dialog>
+  <dialog id="create" aria-labelledby="create-title">
+    <form id="create-form">
+      <h2 id="create-title">新建博客</h2>
+      <label>博客名称<input name="title" placeholder="我的博客" required autofocus></label>
+      <label>副标题<input name="subtitle" placeholder="选填"></label>
+      <label>作者<input name="author" placeholder="选填"></label>
+      <label>站点地址<input name="url" type="url" pattern="https?://.+" placeholder="https://yourname.github.io"></label>
+      <p class="hint">站点地址也可以在发布前填写。</p>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button type="button" data-cancel>取消</button><button class="primary">选择文件夹并创建</button></div>
+    </form>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <h2 id="settings-title">站点设置</h2>
+      <div class="fields">
+        <label>博客名称<input required name="title"></label>
+        <label>作者<input name="author"></label>
+        <label class="wide">副标题<input name="subtitle"></label>
+        <label>头像<input name="avatar" placeholder="media/avatar.jpg 或网址"></label>
+        <label>GitHub<input name="github" placeholder="用户名或主页"></label>
+        <label>博客主题<select name="builtin_theme"><option value="false">博客文件夹中的主题</option><option value="true">新版内置主题</option></select></label>
+        <label>每页篇数（0 不分页）<input type="number" min="0" name="per_page" required></label>
+      </div>
+      <details id="publishing"><summary>GitHub Pages 发布设置</summary>
+      <div class="fields">
+        <label>站点地址<input name="url" type="url" pattern="https?://.+" placeholder="https://yourname.github.io"></label>
+        <label>自定义域名<input name="cname" placeholder="blog.example.com"></label>
+        <label class="wide">发布仓库<input name="repository" placeholder="git@github.com:yourname/yourname.github.io.git"></label>
+        <label>分支<input name="branch" placeholder="main"></label>
+      </div>
+      </details>
+      <p class="hint" id="root-path"></p>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button type="button" data-cancel>取消</button><button class="primary">保存设置</button></div>
+    </form>
+  </dialog>
+  <dialog id="details" aria-labelledby="details-title">
+    <form id="details-form">
+      <h2 id="details-title">文稿属性</h2>
+      <div class="fields">
+        <label>日期<input id="date" type="date" required></label>
+        <label>分类<input id="category" list="categories" placeholder="未分类"></label>
+        <label class="wide">标签<input id="tags" placeholder="多个标签用逗号隔开"></label>
+        <div class="wide" id="cover-field">
+          <label for="cover">文章封面</label>
+          <div><input id="cover" placeholder="留空时使用正文第一张图片"><button id="pick-cover" class="btn" type="button"><i data-icon="album"></i>媒体库</button></div>
+        </div>
+        <label class="wide">摘要<textarea id="summary" rows="3" placeholder="留空时从正文自动提取"></textarea></label>
+        <label id="nav-field" class="wide inline"><input type="checkbox" id="nav">在网站导航栏显示</label>
+      </div>
+      <p class="hint" id="doc-path"></p>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button id="delete-doc" type="button" class="danger"><i data-icon="trash"></i>删除</button><div class="grow"></div><button type="button" data-cancel>取消</button><button class="primary">完成</button></div>
+    </form>
+  </dialog>
+  <dialog id="compare-file" aria-labelledby="compare-title">
+    <header class="review-head">
+      <h2 id="compare-title">对比磁盘新版</h2>
+      <small class="grow" id="compare-stats"></small>
+      <button class="icon-btn" data-cancel data-icon="close" title="关闭对比"></button>
+    </header>
+    <div id="compare-view" tabindex="0"></div>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <span class="grow" id="compare-note"></span>
+      <button data-cancel>取消</button>
+      <button id="compare-copy">另存为草稿</button>
+      <button id="compare-reload" class="primary">载入新版</button>
+    </div>
+  </dialog>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <form id="modal-form">
+      <h2 id="modal-title"></h2>
+      <p class="hint" id="modal-text"></p>
+      <label id="modal-field"><span id="modal-label"></span><input id="modal-input" autofocus></label>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button type="button" id="modal-compare" hidden>查看差异</button><button type="button" data-cancel>取消</button><button id="modal-ok" class="primary">确定</button></div>
+    </form>
+  </dialog>
+  <dialog id="help">
+    <form method="dialog">
+      <h2>快捷键</h2>
+      <dl id="key-list"></dl>
+      <div class="actions"><button class="primary">完成</button></div>
+    </form>
+  </dialog>
+  <input id="file-image" type="file" multiple accept="image/*" hidden>
+  <input id="file-video" type="file" multiple accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden>
+  <div id="toast" hidden role="status"><span></span><button id="undo">撤销</button><button id="dismiss" title="关闭" data-icon="close"></button></div>
 </body>
 </html>

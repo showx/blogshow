@@ -1,0 +1,25 @@
+#link-dialog { width:min(510px,92vw); padding:22px 25px 20px }
+#link-dialog header { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:16px }
+#link-dialog h2 { margin:0; font-size:18px }
+#link-dialog>label { margin-top:12px }
+#link-dialog .actions { margin-top:18px }
+#link-library label { position:relative; align-items:center }
+#link-library .icon { width:15px; height:15px; color:var(--hint) }
+#link-library label .icon { position:absolute; left:11px; pointer-events:none }
+#link-library #link-query { padding-left:34px }
+#link-results {
+  margin-top:9px; height:clamp(118px,32vh,226px); padding:4px; overflow:auto;
+  border-block:1px solid var(--line); font-size:13px; color:var(--hint); scroll-padding:4px;
+}
+#link-results:not(:has([role="option"])) { display:grid; place-content:center; text-align:center; overflow-wrap:anywhere }
+#link-results [role="option"] {
+  display:flex; align-items:center; gap:10px; height:36px; padding:0 10px;
+  border-radius:6px; color:var(--ink); cursor:pointer;
+}
+#link-results [role="option"]:hover { background:var(--hover) }
+#link-results [role="option"][aria-selected="true"] { color:var(--blue); background:var(--tint); font-weight:550 }
+#link-results [aria-selected="true"] .icon { color:inherit }
+#link-results span,#link-status { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#link-results mark { color:inherit; background:color-mix(in srgb,#efb326 32%,transparent); border-radius:2px }
+#link-results small { margin-left:auto; flex:none; font-size:12px; font-weight:400; font-variant-numeric:tabular-nums; color:var(--hint) }
+#link-status { height:18px; margin-top:7px; font-size:12px; color:var(--hint); user-select:text; -webkit-user-select:text }

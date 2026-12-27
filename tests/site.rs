@@ -1,24 +1,13 @@
 use std::fs;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use blogshow::{build_site, init_site};
 
-fn temp_dir() -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("blogshow-test-{nanos}"));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 #[test]
 fn init_builds_image_and_video() {
-    let root = temp_dir();
-    init_site(&root).unwrap();
-    let report = build_site(&root, false).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    init_site(root).unwrap();
+    let report = build_site(root, false).unwrap();
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let index = fs::read_to_string(root.join("public/index.html")).unwrap();
     assert!(index.contains("你好，博客"));
@@ -40,12 +29,12 @@ fn init_builds_image_and_video() {
     assert!(root.join("public/atom.xml").is_file());
     assert!(root.join("public/.nojekyll").is_file());
     assert!(root.join("public/about/index.html").is_file());
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn project_base_pagination_and_drafts() {
-    let root = temp_dir();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
     fs::write(
         root.join("blogshow.toml"),
         r#"
@@ -98,7 +87,7 @@ category: 服务端
     )
     .unwrap();
 
-    let report = build_site(&root, false).unwrap();
+    let report = build_site(root, false).unwrap();
     assert!(
         report
             .warnings
@@ -123,5 +112,4 @@ category: 服务端
     let feed = fs::read_to_string(root.join("public/atom.xml")).unwrap();
     assert!(feed.contains("https://example.github.io/notes/"));
     assert!(!feed.contains("草稿"));
-    let _ = fs::remove_dir_all(root);
 }
